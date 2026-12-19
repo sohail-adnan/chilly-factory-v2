@@ -80,6 +80,28 @@ Before opening a PR, probe and add a regression test for each class:
 - Reviewer must state the bar applied; builder must not weaken a gate
   to force green.
 
+## Contract-proof (every issue and PR)
+Lean contract, Rattle principle only (not Rattle itself). The issue
+declares risk and paths; specs/SPEC-<issue>.md carries the contract:
+- High risk (payment, login, supplier, security, auth, secrets,
+  checkout, protected paths): full contract - requires, ensures,
+  invariants, forbidden, failure with rollback.
+- Low risk: short contract - requires, ensures, forbidden.
+- Every clause (requires-1, ensures-1, ...) maps clause-by-clause in
+  the Evidence table to machine-checkable evidence: test:<path>,
+  ci:<check>, or probe:<name>. Unmapped clause = not done.
+- Validate before PR: python3 scripts/factory/check_contract.py
+  specs/SPEC-<issue>.md (also run by scripts/local_ci.sh).
+- Builder must not weaken or remove a clause to pass. Contract change
+  vs base needs policy-approved label; validator enforces with --base.
+- Reviewer checks separately: (a) contract correctness - right
+  clauses, right risk tier, no missing forbidden/failure; then
+  (b) exact-head proof - evidence actually passes on this head.
+  PASS needs both; state both in the verdict comment.
+- Metrics in the spec, updated at merge: rework_rounds,
+  escaped_defects, lead_time, tokens. Unknown stays unknown;
+  never invent a number to fill the table.
+
 ## Reviewer contract (fail-closed)
 Audit the diff only after CI is green. Line 1 of the PR comment must be
 exactly one of:
