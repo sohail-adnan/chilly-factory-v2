@@ -15,6 +15,7 @@ runtime. It complements, and does not replace, the CI scanners
 """
 from __future__ import annotations
 
+import os
 import re
 import tempfile
 import unittest
@@ -52,7 +53,7 @@ FORBIDDEN = [
 COMPILED = [(re.compile(p, re.I), why) for p, why in FORBIDDEN]
 # No suffix whitelist: extensionless scripts and includes (.inc, .phtml,
 # .php5, .ts, .txt, ...) are executable/config text too, so every text
-# file outside the excluded dirs is scanned; binary files are skipped.
+# file outside the excluded dirs is scanned, NUL bytes included.
 EXCLUDED_DIRS = {".git", "__pycache__", ".pytest_cache", "node_modules"}
 EXCLUDED_PATHS = {("docs", "dashboard")}  # generated dashboard output
 
@@ -70,20 +71,30 @@ def _excluded(path: Path, root: Path) -> bool:
 
 def scan_tree(root: Path) -> list[str]:
     hits = []
-    for path in sorted(root.rglob("*")):
-        if not path.is_file() or _excluded(path, root):
+    visited = set()  # realpaths, so symlink cycles cannot loop forever
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=True):
+        real = os.path.realpath(dirpath)
+        if real in visited:  # symlinked dir already scanned / cycle
+            dirnames[:] = []
             continue
-        if path.resolve() == SELF:
-            continue
-        try:
-            data = path.read_bytes()
-        except OSError:
-            continue
-        if b"\x00" in data[:8192]:  # binary file, not scannable text
-            continue
-        text = data.decode("utf-8", errors="ignore")
-        for why in find_violations(text):
-            hits.append(f"{path.relative_to(root)}: {why}")
+        visited.add(real)
+        dirnames[:] = sorted(
+            d for d in dirnames
+            if not _excluded(Path(dirpath) / d, root))
+        for name in sorted(filenames):
+            path = Path(dirpath) / name
+            if _excluded(path, root) or path.resolve() == SELF:
+                continue
+            try:
+                data = path.read_bytes()
+            except OSError:
+                continue
+            # Never skip on NUL bytes: shells ignore them and execute
+            # the rest, so strip them and scan the payload anyway.
+            text = data.replace(b"\x00", b"").decode(
+                "utf-8", errors="ignore")
+            for why in find_violations(text):
+                hits.append(f"{path.relative_to(root)}: {why}")
     return hits
 
 
@@ -155,12 +166,43 @@ class CheckoutGuardrailTest(unittest.TestCase):
                         and "non-allowlisted workflow secret" in h
                         for h in hits), hits)
 
-    def test_scanner_skips_binary_files(self):
+    def test_scanner_flags_nul_prefixed_payload(self):
+        # Regression: skipping files with a NUL prefix let a shell/PHP
+        # payload after the NUL scan clean; shells ignore NULs.
+        payload = ("provision_create(order_id=1)\n"
+                   "value: ${{ secrets.PAYMENT_KEY }}\n")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "blob.bin").write_bytes(
-                b"\x00\x01\x02" + UNSAFE_FIXTURE.encode())
-            self.assertEqual(scan_tree(root), [])
+                b"\x00\x01\x02" + payload.encode())
+            (root / "clean.bin").write_bytes(b"\x00\x01\x02\x03")
+            hits = scan_tree(root)
+            self.assertTrue(any("live charge/provision call" in h
+                                for h in hits), hits)
+            self.assertTrue(any("non-allowlisted workflow secret" in h
+                                for h in hits), hits)
+            self.assertFalse(any(h.startswith("clean.bin")
+                                 for h in hits), hits)
+
+    def test_scanner_follows_symlinked_dirs_without_cycles(self):
+        # Regression: rglob did not descend into symlinked dirs, so
+        # linked/evil.php scanned clean. A link back to the root must
+        # not loop forever either.
+        payload = ("provision_create(order_id=1)\n"
+                   "value: ${{ secrets.PAYMENT_KEY }}\n")
+        with tempfile.TemporaryDirectory() as tmp, \
+                tempfile.TemporaryDirectory() as outside:
+            root = Path(tmp)
+            (Path(outside) / "evil.php").write_text(payload)
+            (root / "linked").symlink_to(outside, target_is_directory=True)
+            (root / "loop").symlink_to(root, target_is_directory=True)
+            hits = scan_tree(root)
+            self.assertTrue(any(h.startswith("linked/evil.php:")
+                                and "live charge/provision call" in h
+                                for h in hits), hits)
+            self.assertTrue(any(h.startswith("linked/evil.php:")
+                                and "non-allowlisted workflow secret" in h
+                                for h in hits), hits)
 
     def test_scanner_excludes_git_caches_and_dashboard(self):
         with tempfile.TemporaryDirectory() as tmp:
