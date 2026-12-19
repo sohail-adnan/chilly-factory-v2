@@ -336,9 +336,12 @@ name: Prod Deep Security and Release Gate
 permissions:
   contents: read
   pull-requests: read
-  security-events: write
 jobs:
   deep-security-audit:
+    permissions:
+      contents: read
+      pull-requests: read
+      security-events: write
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
