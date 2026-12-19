@@ -182,6 +182,7 @@ concurrency:
   cancel-in-progress: true
 permissions:
   contents: read
+  pull-requests: read
 jobs:
   php-wpcs-and-unit:
     runs-on: ubuntu-latest
@@ -224,7 +225,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 0
       - uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -326,6 +327,7 @@ name: Prod Deep Security and Release Gate
   workflow_dispatch:
 permissions:
   contents: read
+  pull-requests: read
   security-events: write
 jobs:
   deep-security-audit:
