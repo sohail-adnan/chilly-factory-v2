@@ -2,8 +2,16 @@
 """Benchmark 3 (issue #4): checkout dry-run guardrail.
 
 Fails if live provisioning/payment calls, live endpoints, hard-coded
-credentials, or a disabled dry-run flag appear in repo code/config,
-or if the DRY_RUN rule disappears from the governing documents.
+credentials, or a disabled dry-run flag appear anywhere in the repo
+tree (excluding .git, caches, generated dashboard output, and this
+test file itself), or if the DRY_RUN rule disappears from the
+governing documents.
+
+Tripwire limits: this is a regex tripwire, not proof of safety. It
+cannot catch obfuscated, dynamically built, encoded, or indirect
+calls, credentials split across strings, or endpoints assembled at
+runtime. It complements, and does not replace, the CI scanners
+(Gitleaks, Semgrep, Trivy, Zizmor) and human/security review.
 """
 from __future__ import annotations
 
@@ -24,57 +32,110 @@ FORBIDDEN = [
      "payment provider call"),
     (r"https?://[^\s\"']+/(charge|payments?|provision|orders?)\b",
      "live payment/provisioning endpoint"),
-    (r"(api[_-]?key|secret|password)\s*[:=]\s*[\"'][^\"'${}]{8,}[\"']",
+    (r"(api[_-]?key|secret|password|token|auth[_-]?token|"
+     r"access[_-]?token|private[_-]?key)\s*[:=]\s*[\"'][^\"'${}]{8,}[\"']",
      "hard-coded credential"),
+    (r"authorization[\"']?\s*[:=]\s*[\"']?(bearer|basic)\s+[A-Za-z0-9._\-]{8,}",
+     "hard-coded Authorization header"),
+    (r"(os\.environ(?:\.get)?\s*[\[(]|getenv\s*\(|process\.env\.|"
+     r"\$_(?:ENV|SERVER)\s*\[)\s*[\"']?[A-Za-z0-9_]*"
+     r"(key|secret|token|password|credential)",
+     "credential read from environment"),
     # Only the default token and the (unset, secret-held) staging URL are
-    # allowed; any payment/provider credential secret is a violation.
-    (r"secrets\.(?!(GITHUB_TOKEN|STAGING_URL)\b)[A-Z_]+",
+    # allowed; any other workflow secret, in dot or bracket form and in
+    # any letter case, is a violation.
+    (r"secrets\s*(?:\.\s*|\[\s*[\"'])"
+     r"(?!(?:GITHUB_TOKEN|STAGING_URL)\b[\"']?\s*\]?)"
+     r"[A-Za-z_][A-Za-z0-9_]*",
      "non-allowlisted workflow secret"),
 ]
 COMPILED = [(re.compile(p, re.I), why) for p, why in FORBIDDEN]
 SCAN_SUFFIXES = {".py", ".php", ".js", ".mjs", ".yml", ".yaml", ".json", ".sh"}
-SCAN_DIRS = ["scripts", ".github/workflows", "wp-content"]
+EXCLUDED_DIRS = {".git", "__pycache__", ".pytest_cache", "node_modules"}
+EXCLUDED_PATHS = {("docs", "dashboard")}  # generated dashboard output
 
 
 def find_violations(text: str) -> list[str]:
     return [why for pattern, why in COMPILED if pattern.search(text)]
 
 
+def _excluded(path: Path, root: Path) -> bool:
+    rel = path.relative_to(root)
+    if any(part in EXCLUDED_DIRS for part in rel.parts):
+        return True
+    return any(rel.parts[:len(prefix)] == prefix for prefix in EXCLUDED_PATHS)
+
+
 def scan_tree(root: Path) -> list[str]:
     hits = []
-    for name in SCAN_DIRS:
-        base = root / name
-        if not base.exists():
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or _excluded(path, root):
             continue
-        for path in sorted(base.rglob("*")):
-            if path.suffix not in SCAN_SUFFIXES or path.resolve() == SELF:
-                continue
-            if "__pycache__" in path.parts:
-                continue
-            for why in find_violations(path.read_text(errors="ignore")):
-                hits.append(f"{path.relative_to(root)}: {why}")
+        if path.suffix.lower() not in SCAN_SUFFIXES:
+            continue
+        if path.resolve() == SELF:
+            continue
+        for why in find_violations(path.read_text(errors="ignore")):
+            hits.append(f"{path.relative_to(root)}: {why}")
     return hits
 
 
-UNSAFE_FIXTURE = """
-DRY_RUN = False
-import requests
-requests.post("https://api.example.com/charge", json={"amount": 10})
-provision_create(order_id=1)
-""" + "api_" + 'key = "' + "x" * 16 + '"\n'
+# One unsafe snippet per forbidden pattern, asserted individually.
+UNSAFE_SNIPPETS = {
+    "dry-run disabled": "DRY_RUN = False",
+    "live charge/provision call": "provision_create(order_id=1)",
+    "payment provider call": "stripe.charge(amount=10)",
+    "live payment/provisioning endpoint":
+        'post("https://api.example.com/charge")',
+    "hard-coded credential": "api_" + 'key = "' + "x" * 16 + '"',
+    "hard-coded Authorization header":
+        'headers = {"Authorization": "Bearer ' + "y" * 16 + '"}',
+    "credential read from environment":
+        'key = os.environ["PAYMENT_SECRET_KEY"]',
+    "non-allowlisted workflow secret": "value: ${{ secrets.PAYMENT_KEY }}",
+}
+UNSAFE_FIXTURE = "\n".join(UNSAFE_SNIPPETS.values()) + "\n"
 
 
 class CheckoutGuardrailTest(unittest.TestCase):
-    def test_scanner_flags_unsafe_fixture(self):
-        found = find_violations(UNSAFE_FIXTURE)
-        self.assertGreaterEqual(len(found), 4, found)
+    def test_each_pattern_flags_its_snippet(self):
+        for why, snippet in UNSAFE_SNIPPETS.items():
+            with self.subTest(why=why):
+                self.assertIn(why, find_violations(snippet))
 
-    def test_scanner_flags_unsafe_file_in_tree(self):
+    def test_secret_forms_and_cases_flagged(self):
+        for snippet in ("secrets.payment_key", "Secrets['Payment_Key']",
+                        'SECRETS["provider_token"]', "secrets . Mixed_Case"):
+            with self.subTest(snippet=snippet):
+                self.assertIn("non-allowlisted workflow secret",
+                              find_violations(snippet))
+
+    def test_allowlisted_secrets_not_flagged(self):
+        for snippet in ("secrets.GITHUB_TOKEN", "secrets.STAGING_URL",
+                        "secrets['GITHUB_TOKEN']", 'secrets["staging_url"]'):
+            with self.subTest(snippet=snippet):
+                self.assertNotIn("non-allowlisted workflow secret",
+                                 find_violations(snippet))
+
+    def test_scanner_flags_unsafe_file_anywhere_in_tree(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "scripts").mkdir()
-            (root / "scripts" / "checkout.py").write_text(UNSAFE_FIXTURE)
-            self.assertTrue(scan_tree(root))
+            nested = root / "some" / "deep" / "dir"
+            nested.mkdir(parents=True)
+            (nested / "checkout.PY").write_text(UNSAFE_FIXTURE)
+            hits = scan_tree(root)
+            for why in UNSAFE_SNIPPETS:
+                self.assertTrue(any(why in hit for hit in hits), (why, hits))
+
+    def test_scanner_excludes_git_caches_and_dashboard(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for rel in (".git/hooks/x.py", "a/__pycache__/x.py",
+                        "docs/dashboard/x.json"):
+                path = root / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(UNSAFE_FIXTURE)
+            self.assertEqual(scan_tree(root), [])
 
     def test_repo_has_no_live_payment_or_provisioning(self):
         self.assertEqual(scan_tree(ROOT), [])
