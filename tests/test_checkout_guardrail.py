@@ -50,7 +50,9 @@ FORBIDDEN = [
      "non-allowlisted workflow secret"),
 ]
 COMPILED = [(re.compile(p, re.I), why) for p, why in FORBIDDEN]
-SCAN_SUFFIXES = {".py", ".php", ".js", ".mjs", ".yml", ".yaml", ".json", ".sh"}
+# No suffix whitelist: extensionless scripts and includes (.inc, .phtml,
+# .php5, .ts, .txt, ...) are executable/config text too, so every text
+# file outside the excluded dirs is scanned; binary files are skipped.
 EXCLUDED_DIRS = {".git", "__pycache__", ".pytest_cache", "node_modules"}
 EXCLUDED_PATHS = {("docs", "dashboard")}  # generated dashboard output
 
@@ -71,11 +73,16 @@ def scan_tree(root: Path) -> list[str]:
     for path in sorted(root.rglob("*")):
         if not path.is_file() or _excluded(path, root):
             continue
-        if path.suffix.lower() not in SCAN_SUFFIXES:
-            continue
         if path.resolve() == SELF:
             continue
-        for why in find_violations(path.read_text(errors="ignore")):
+        try:
+            data = path.read_bytes()
+        except OSError:
+            continue
+        if b"\x00" in data[:8192]:  # binary file, not scannable text
+            continue
+        text = data.decode("utf-8", errors="ignore")
+        for why in find_violations(text):
             hits.append(f"{path.relative_to(root)}: {why}")
     return hits
 
@@ -126,6 +133,34 @@ class CheckoutGuardrailTest(unittest.TestCase):
             hits = scan_tree(root)
             for why in UNSAFE_SNIPPETS:
                 self.assertTrue(any(why in hit for hit in hits), (why, hits))
+
+    def test_scanner_covers_extensionless_and_unusual_suffixes(self):
+        # Regression: a suffix whitelist let these executable/config
+        # filenames scan clean despite live calls and secrets.
+        payload = ("provision_create(order_id=1)\n"
+                   "value: ${{ secrets.PAYMENT_KEY }}\n")
+        for name in ("deploy", "evil.inc", "evil.ts", "evil.phtml",
+                     "evil.php5", "evil.txt"):
+            with self.subTest(name=name), \
+                    tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / name).write_text(payload)
+                hits = scan_tree(root)
+                self.assertTrue(
+                    any(h.startswith(name + ":")
+                        and "live charge/provision call" in h
+                        for h in hits), hits)
+                self.assertTrue(
+                    any(h.startswith(name + ":")
+                        and "non-allowlisted workflow secret" in h
+                        for h in hits), hits)
+
+    def test_scanner_skips_binary_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "blob.bin").write_bytes(
+                b"\x00\x01\x02" + UNSAFE_FIXTURE.encode())
+            self.assertEqual(scan_tree(root), [])
 
     def test_scanner_excludes_git_caches_and_dashboard(self):
         with tempfile.TemporaryDirectory() as tmp:
