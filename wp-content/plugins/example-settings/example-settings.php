@@ -3,6 +3,7 @@
  * Plugin Name: Example Settings
  * Description: Minimal secure settings screen (Benchmark 1, dry-run pilot).
  * Version: 0.1.0
+ * Text Domain: example-settings
  *
  * @package ExampleSettings
  */
