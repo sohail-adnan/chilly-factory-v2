@@ -1,18 +1,38 @@
 #!/usr/bin/env bash
 # Reproduce full CI locally before opening a PR. Fail fast, no credentials.
+# Mirrors .github/workflows/dev-ci.yml: TDD check, php/WPCS/unit/PHPUnit,
+# fast-security (gitleaks, semgrep, trivy, zizmor), Playwright qa_gate.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 fail=0
 need() { command -v "$1" >/dev/null 2>&1 || { echo "MISSING TOOL: $1 (cannot claim full local CI)"; fail=1; }; }
-need php; need composer; need python3; need node
+for t in php composer python3 node git gitleaks semgrep trivy zizmor; do need "$t"; done
 [ "$fail" = 0 ] || exit 2
+# Day-1 TDD changed-files check (vs main, when available)
+if git rev-parse --verify -q main >/dev/null; then
+  CHANGED=$(git diff --name-only main...HEAD; git diff --name-only; git ls-files --others --exclude-standard)
+  if echo "$CHANGED" | grep -q '^wp-content/'; then
+    echo "$CHANGED" | grep -qE '^(tests/|scripts/qa_gate\.mjs)' || { echo "TDD violation: wp-content changed without a test change"; exit 1; }
+  fi
+fi
+ran=""
 if [ -d wp-content ]; then
   find wp-content -name '*.php' -print0 | xargs -0 -r -n1 php -l
   composer install --no-interaction --prefer-dist
   composer run lint
+  ran="$ran php-lint composer-install wpcs-lint"
 fi
 python3 tests/run.py
-node --check scripts/qa_gate.mjs
-for js in $(find wp-content scripts -name '*.js' 2>/dev/null); do node --check "$js"; done
+[ -x vendor/bin/phpunit ] && ran="$ran phpunit" || echo "NOTE: PHPUnit not run (vendor/bin/phpunit absent)"
+ran="$ran python-tests"
+find wp-content scripts -name '*.js' -o -name '*.mjs' -print0 2>/dev/null | xargs -0 -r -n1 node --check
+ran="$ran node-check"
+gitleaks detect --no-banner --redact
+semgrep scan --config p/php --config p/javascript --config p/owasp-top-ten --error .
+trivy fs --scanners vuln,secret,misconfig --severity CRITICAL,HIGH --exit-code 1 .
+zizmor --offline --min-severity medium .github/workflows/
+ran="$ran gitleaks semgrep trivy zizmor"
+npm install --no-save playwright@1.49.0
 node scripts/qa_gate.mjs
-echo "LOCAL CI: PASS (php -l, composer install, lint, tests/run.py incl PHPUnit, node --check, qa_gate)"
+ran="$ran playwright-qa-gate"
+echo "LOCAL CI: PASS — ran:$ran"

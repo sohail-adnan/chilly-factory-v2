@@ -56,9 +56,10 @@ Every PHP change must enforce:
 - Before opening a pull request, reproduce FULL CI locally by running
   `bash scripts/local_ci.sh` and paste its result in the PR body. It runs
   php -l, composer install, composer run lint (WPCS), tests/run.py
-  (Python tests plus PHPUnit when vendor exists), node --check, and the
-  Playwright qa_gate. Local green on a subset is not evidence; CI must
-  not be the first place a failure is seen. If php/composer/node is
+  (Python tests plus PHPUnit when vendor exists), node --check,
+  gitleaks/semgrep/trivy/zizmor, the TDD changed-files check, and the
+  Playwright qa_gate (installs playwright@1.49.0 like CI). Local green on a subset is not evidence; CI must
+  not be the first place a failure is seen. If any required tool is
   missing locally, say so in the PR instead of claiming verification.
 - PHPUnit needs phpunit.xml.dist (shipped by bootstrap) and test files
   named <ClassName>Test.php; a WordPress-style class-*.php name is not
@@ -142,22 +143,42 @@ EOF_PHPUNIT
 cat <<'EOF_LOCALCI' > scripts/local_ci.sh
 #!/usr/bin/env bash
 # Reproduce full CI locally before opening a PR. Fail fast, no credentials.
+# Mirrors .github/workflows/dev-ci.yml: TDD check, php/WPCS/unit/PHPUnit,
+# fast-security (gitleaks, semgrep, trivy, zizmor), Playwright qa_gate.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 fail=0
 need() { command -v "$1" >/dev/null 2>&1 || { echo "MISSING TOOL: $1 (cannot claim full local CI)"; fail=1; }; }
-need php; need composer; need python3; need node
+for t in php composer python3 node git gitleaks semgrep trivy zizmor; do need "$t"; done
 [ "$fail" = 0 ] || exit 2
+# Day-1 TDD changed-files check (vs main, when available)
+if git rev-parse --verify -q main >/dev/null; then
+  CHANGED=$(git diff --name-only main...HEAD; git diff --name-only; git ls-files --others --exclude-standard)
+  if echo "$CHANGED" | grep -q '^wp-content/'; then
+    echo "$CHANGED" | grep -qE '^(tests/|scripts/qa_gate\.mjs)' || { echo "TDD violation: wp-content changed without a test change"; exit 1; }
+  fi
+fi
+ran=""
 if [ -d wp-content ]; then
   find wp-content -name '*.php' -print0 | xargs -0 -r -n1 php -l
   composer install --no-interaction --prefer-dist
   composer run lint
+  ran="$ran php-lint composer-install wpcs-lint"
 fi
 python3 tests/run.py
-node --check scripts/qa_gate.mjs
-for js in $(find wp-content scripts -name '*.js' 2>/dev/null); do node --check "$js"; done
+[ -x vendor/bin/phpunit ] && ran="$ran phpunit" || echo "NOTE: PHPUnit not run (vendor/bin/phpunit absent)"
+ran="$ran python-tests"
+find wp-content scripts -name '*.js' -o -name '*.mjs' -print0 2>/dev/null | xargs -0 -r -n1 node --check
+ran="$ran node-check"
+gitleaks detect --no-banner --redact
+semgrep scan --config p/php --config p/javascript --config p/owasp-top-ten --error .
+trivy fs --scanners vuln,secret,misconfig --severity CRITICAL,HIGH --exit-code 1 .
+zizmor --offline --min-severity medium .github/workflows/
+ran="$ran gitleaks semgrep trivy zizmor"
+npm install --no-save playwright@1.49.0
 node scripts/qa_gate.mjs
-echo "LOCAL CI: PASS (php -l, composer install, lint, tests/run.py incl PHPUnit, node --check, qa_gate)"
+ran="$ran playwright-qa-gate"
+echo "LOCAL CI: PASS — ran:$ran"
 EOF_LOCALCI
 chmod +x scripts/local_ci.sh
 

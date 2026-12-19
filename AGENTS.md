@@ -45,9 +45,10 @@ Every PHP change must enforce:
 - Before opening a pull request, reproduce FULL CI locally by running
   `bash scripts/local_ci.sh` and paste its result in the PR body. It runs
   php -l, composer install, composer run lint (WPCS), tests/run.py
-  (Python tests plus PHPUnit when vendor exists), node --check, and the
-  Playwright qa_gate. Local green on a subset is not evidence; CI must
-  not be the first place a failure is seen. If php/composer/node is
+  (Python tests plus PHPUnit when vendor exists), node --check,
+  gitleaks/semgrep/trivy/zizmor, the TDD changed-files check, and the
+  Playwright qa_gate (installs playwright@1.49.0 like CI). Local green on a subset is not evidence; CI must
+  not be the first place a failure is seen. If any required tool is
   missing locally, say so in the PR instead of claiming verification.
 - PHPUnit needs phpunit.xml.dist (shipped by bootstrap) and test files
   named <ClassName>Test.php; a WordPress-style class-*.php name is not

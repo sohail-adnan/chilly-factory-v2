@@ -7,7 +7,9 @@ class FirstBuild(unittest.TestCase):
         self.assertTrue(p.exists())  # invoked via bash; connector push drops exec bit
         s = p.read_text()
         for needle in ["php -l", "composer install", "composer run lint",
-                       "tests/run.py", "node --check", "qa_gate.mjs"]:
+                       "tests/run.py", "node --check", "qa_gate.mjs", "gitleaks",
+                       "semgrep", "trivy", "zizmor", "playwright@1.49.0",
+                       "TDD violation"]:
             self.assertIn(needle, s)
     def test_agents_rules(self):
         s = (ROOT / "AGENTS.md").read_text().lower()
