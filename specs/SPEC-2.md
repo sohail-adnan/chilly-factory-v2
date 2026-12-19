@@ -9,3 +9,7 @@
   `wp-content/plugins/example-search/fixture.html` in desktop/mobile
   and light/dark, asserting filter, empty state, and reset.
   With STAGING_URL set, prior smoke behaviour is unchanged.
+
+- Logged-in AJAX search (`wp_ajax_example_search`, no nopriv):
+  nonce + capability checked, query sanitised, published posts
+  only, titles/URLs escaped in the JSON response.
