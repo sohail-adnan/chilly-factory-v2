@@ -9,7 +9,7 @@ class FirstBuild(unittest.TestCase):
         for needle in ["php -l", "composer install", "composer run lint",
                        "tests/run.py", "node --check", "qa_gate.mjs", "gitleaks",
                        "semgrep", "trivy", "zizmor", "playwright@1.49.0",
-                       "TDD violation"]:
+                       "TDD violation", "\\( -name '*.js' -o -name '*.mjs' \\) -print0"]:
             self.assertIn(needle, s)
     def test_agents_rules(self):
         s = (ROOT / "AGENTS.md").read_text().lower()

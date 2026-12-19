@@ -149,7 +149,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 fail=0
 need() { command -v "$1" >/dev/null 2>&1 || { echo "MISSING TOOL: $1 (cannot claim full local CI)"; fail=1; }; }
-for t in php composer python3 node git gitleaks semgrep trivy zizmor; do need "$t"; done
+for t in php composer python3 node npm git gitleaks semgrep trivy zizmor; do need "$t"; done
 [ "$fail" = 0 ] || exit 2
 # Day-1 TDD changed-files check (vs main, when available)
 if git rev-parse --verify -q main >/dev/null; then
@@ -168,7 +168,7 @@ fi
 python3 tests/run.py
 [ -x vendor/bin/phpunit ] && ran="$ran phpunit" || echo "NOTE: PHPUnit not run (vendor/bin/phpunit absent)"
 ran="$ran python-tests"
-find wp-content scripts -name '*.js' -o -name '*.mjs' -print0 2>/dev/null | xargs -0 -r -n1 node --check
+find wp-content scripts \( -name '*.js' -o -name '*.mjs' \) -print0 2>/dev/null | xargs -0 -r -n1 node --check
 ran="$ran node-check"
 gitleaks detect --no-banner --redact
 semgrep scan --config p/php --config p/javascript --config p/owasp-top-ten --error .
