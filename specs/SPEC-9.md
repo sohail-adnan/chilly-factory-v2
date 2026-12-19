@@ -15,7 +15,7 @@ Risk: high
 | forbidden-1 | test:tests/test_check_contract.py |
 | failure-1 | probe:reviewer-exact-head |
 ## Metrics
-rework_rounds: unknown
+rework_rounds: 1 (CI playwright timeout rerun)
 escaped_defects: unknown
 lead_time: unknown
 tokens: unknown
