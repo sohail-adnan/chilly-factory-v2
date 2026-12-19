@@ -68,7 +68,7 @@ function example_settings_render_page() {
 	$label = (string) get_option( 'example_settings_label', '' );
 	?>
 	<div class="wrap">
-		<h1><?php echo esc_htmlesc_html__( 'Example Settings', 'example-settings' ); ?></h1>
+		<h1><?php echo esc_html__( 'Example Settings', 'example-settings' ); ?></h1>
 		<?php settings_errors( 'example_settings' ); ?>
 		<form method="post" action="">
 			<?php wp_nonce_field( 'example_settings_save', 'example_settings_nonce' ); ?>
