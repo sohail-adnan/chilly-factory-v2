@@ -27,11 +27,21 @@ SELF = Path(__file__).resolve()
 # Patterns that must never appear in executable code or workflow config.
 FORBIDDEN = [
     (r"dry[_-]?run\s*[:=]\s*(false|0|off)\b", "dry-run disabled"),
-    (r"\b(charge|payment|provision|order)[_-]?(create|submit|execute)\s*\(",
+    # Call-like forms only (trailing parenthesis), so prose mentioning
+    # checkout/provisioning/payments in docs is not flagged. Covers
+    # noun-first (checkout_create, charges.create), verb-first
+    # (createCharge, submit_order), and bare provision()/checkout().
+    (r"\b(?:(?:charges?|payments?|provisions?|orders?|checkouts?)"
+     r"[_.-]?(?:create|submit|execute|process|complete)"
+     r"|(?:create|submit|execute|process|complete)[_-]?"
+     r"(?:charges?|payments?|provisions?|orders?|checkouts?)"
+     r"|provision|checkout)\s*\(",
      "live charge/provision call"),
-    (r"\b(stripe|paypal|nowpayments)\b[^\n]{0,60}\b(charge|payment|order)\b",
+    (r"\b(stripe|paypal|nowpayments)\b[^\n]{0,60}?"
+     r"(?:\b|(?<=[a-z]))(charges?|payments?|orders?|checkouts?)\b",
      "payment provider call"),
-    (r"https?://[^\s\"']+/(charge|payments?|provision|orders?)\b",
+    (r"https?://[^\s\"']+/(charges?|payments?|provisions?|orders?"
+     r"|checkouts?)\b",
      "live payment/provisioning endpoint"),
     (r"(api[_-]?key|secret|password|token|auth[_-]?token|"
      r"access[_-]?token|private[_-]?key)\s*[:=]\s*[\"'][^\"'${}]{8,}[\"']",
@@ -120,6 +130,31 @@ class CheckoutGuardrailTest(unittest.TestCase):
         for why, snippet in UNSAFE_SNIPPETS.items():
             with self.subTest(why=why):
                 self.assertIn(why, find_violations(snippet))
+
+    def test_naming_variants_flagged_individually(self):
+        # Regression (review round 4): plain naming variants scanned
+        # clean. Each snippet asserted on its own, not as a fixture.
+        variants = {
+            "createCharge(x)": "live charge/provision call",
+            "checkout_create(x)": "live charge/provision call",
+            "stripe.charges.create(x)": "payment provider call",
+            "provision(x)": "live charge/provision call",
+            "create_payment(x)": "live charge/provision call",
+            "submitOrder(x)": "live charge/provision call",
+            "checkout(x)": "live charge/provision call",
+            "paypal.orders.create(x)": "payment provider call",
+        }
+        for snippet, why in variants.items():
+            with self.subTest(snippet=snippet):
+                self.assertIn(why, find_violations(snippet))
+
+    def test_checkout_prose_not_flagged(self):
+        # Call-like scoping: legitimate docs prose must stay clean.
+        for snippet in ("Checkout and provisioning stay in DRY_RUN.",
+                        "No real orders, no real charges.",
+                        "Provisioning and payments: DRY_RUN only."):
+            with self.subTest(snippet=snippet):
+                self.assertEqual(find_violations(snippet), [])
 
     def test_secret_forms_and_cases_flagged(self):
         for snippet in ("secrets.payment_key", "Secrets['Payment_Key']",
