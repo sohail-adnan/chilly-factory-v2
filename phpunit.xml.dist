@@ -4,7 +4,7 @@
 	colors="false">
 	<testsuites>
 		<testsuite name="example-settings">
-			<directory suffix=".php">wp-content/plugins/example-settings/tests</directory>
+			<directory suffix="Test.php">wp-content/plugins/example-settings/tests</directory>
 		</testsuite>
 	</testsuites>
 </phpunit>
