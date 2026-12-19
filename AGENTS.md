@@ -38,8 +38,47 @@ Every PHP change must enforce:
 1. Red: write a failing test in tests/ and/or scripts/qa_gate.mjs first.
 2. Green: write the minimal secure implementation.
 3. Spec: add or update specs/SPEC-<issue>.md for new contracts.
-4. Verify: run python3 tests/run.py and the secret scan.
+4. Verify: run bash scripts/local_ci.sh (full CI locally) and secret scan.
 5. PR: include "Closes #<issue>".
+
+## First-build quality (builder, before PR)
+- Before opening a pull request, reproduce FULL CI locally by running
+  `bash scripts/local_ci.sh` and paste its result in the PR body. It runs
+  php -l, composer install, composer run lint (WPCS), tests/run.py
+  (Python tests plus PHPUnit when vendor exists), node --check,
+  gitleaks/semgrep/trivy/zizmor, the TDD changed-files check, and the
+  Playwright qa_gate (installs playwright@1.49.0 like CI). Local green on a subset is not evidence; CI must
+  not be the first place a failure is seen. If any required tool is
+  missing locally, say so in the PR instead of claiming verification.
+- PHPUnit needs phpunit.xml.dist (shipped by bootstrap) and test files
+  named <ClassName>Test.php; a WordPress-style class-*.php name is not
+  discovered and fails CI with "No tests executed".
+
+## Bypass-class checklist (security / guardrail work)
+Before opening a PR, probe and add a regression test for each class:
+- Scan scope: whole tree, not selected dirs; excluded dirs justified.
+- Extensionless files and odd suffixes (.inc/.phtml/.php5/.ts/.txt),
+  case-insensitive suffixes; no extension whitelist.
+- NUL/binary prefix must not skip a file; strip NULs and scan payload.
+- Symlinked files and directories followed, with a cycle guard.
+- Secret syntax forms: dot, bracket, and spaced-dot secret references,
+  lowercase/mixed case; allowlist must not leak (NAME_EVIL flagged).
+- Naming variants: verb-first, noun-first, plurals, camelCase, and
+  canonical provider shapes (provider noun create calls,
+  e.g. charges / paymentIntents / orders create).
+- Per-pattern assertions: each pattern individually proven, never
+  "at least N of M patterns fire".
+- Prose false positives: documentation sentences about checkout,
+  provisioning, or payments stay clean; scope patterns to call forms.
+
+## Reviewer convergence bar
+- Rounds 1-3: reviewer may block on any genuine bypass or defect.
+- After round 3, the bar is canonical provider shapes plus the listed
+  verb/noun forms in the checklist above, with no regressions, no
+  secrets/PII, and no false-positive breakage. Exotic naming variants
+  and obfuscated/dynamic/encoded calls beyond that bar are documented limits (tripwire, not proof), recorded in the verdict, not blocking.
+- Reviewer must state the bar applied; builder must not weaken a gate
+  to force green.
 
 ## Reviewer contract (fail-closed)
 Audit the diff only after CI is green. Line 1 of the PR comment must be
