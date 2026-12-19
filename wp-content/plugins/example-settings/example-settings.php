@@ -16,8 +16,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 function example_settings_add_page() {
 	add_options_page(
-		__( 'Example Settings', 'example-settings' ),
-		__( 'Example Settings', 'example-settings' ),
+		esc_html__( 'Example Settings', 'example-settings' ),
+		esc_html__( 'Example Settings', 'example-settings' ),
 		'manage_options',
 		'example-settings',
 		'example_settings_render_page'
@@ -31,17 +31,18 @@ add_action( 'admin_menu', 'example_settings_add_page' );
  * Capability and nonce are verified before any write.
  */
 function example_settings_handle_save() {
-	if ( ! isset( $_POST['example_settings_submit'] ) ) {
+	if ( ! isset( $_POST['example_settings_nonce'] ) ) {
 		return;
 	}
 	if ( ! current_user_can( 'manage_options' ) ) {
 		wp_die( esc_html__( 'Unauthorized.', 'example-settings' ) );
 	}
-	$nonce = isset( $_POST['example_settings_nonce'] )
-		? sanitize_text_field( wp_unslash( $_POST['example_settings_nonce'] ) )
-		: '';
+	$nonce = sanitize_text_field( wp_unslash( $_POST['example_settings_nonce'] ) );
 	if ( ! wp_verify_nonce( $nonce, 'example_settings_save' ) ) {
 		wp_die( esc_html__( 'Invalid nonce.', 'example-settings' ) );
+	}
+	if ( ! isset( $_POST['example_settings_submit'] ) ) {
+		return;
 	}
 	$label = isset( $_POST['example_settings_label'] )
 		? sanitize_text_field( wp_unslash( $_POST['example_settings_label'] ) )
@@ -50,7 +51,7 @@ function example_settings_handle_save() {
 	add_settings_error(
 		'example_settings',
 		'saved',
-		__( 'Settings saved.', 'example-settings' ),
+		esc_html__( 'Settings saved.', 'example-settings' ),
 		'success'
 	);
 }
@@ -66,7 +67,7 @@ function example_settings_render_page() {
 	$label = (string) get_option( 'example_settings_label', '' );
 	?>
 	<div class="wrap">
-		<h1><?php echo esc_html__( 'Example Settings', 'example-settings' ); ?></h1>
+		<h1><?php echo esc_htmlesc_html__( 'Example Settings', 'example-settings' ); ?></h1>
 		<?php settings_errors( 'example_settings' ); ?>
 		<form method="post" action="">
 			<?php wp_nonce_field( 'example_settings_save', 'example_settings_nonce' ); ?>
@@ -88,7 +89,7 @@ function example_settings_render_page() {
 					</td>
 				</tr>
 			</table>
-			<?php submit_button( __( 'Save', 'example-settings' ), 'primary', 'example_settings_submit' ); ?>
+			<?php submit_button( esc_html__( 'Save', 'example-settings' ), 'primary', 'example_settings_submit' ); ?>
 		</form>
 	</div>
 	<?php
