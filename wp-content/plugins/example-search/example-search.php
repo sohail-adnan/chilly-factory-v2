@@ -65,7 +65,7 @@ function example_search_ajax_handler() {
 	if ( ! current_user_can( 'read' ) ) {
 		wp_send_json_error( esc_html__( 'Unauthorized.', 'example-search' ), 403 );
 	}
-	$query = isset( $_REQUEST['q'] ) // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- nonce verified above.
+	$query   = isset( $_REQUEST['q'] ) // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- nonce verified above.
 		? sanitize_text_field( wp_unslash( $_REQUEST['q'] ) ) // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- nonce verified above.
 		: '';
 	$posts   = new WP_Query(
