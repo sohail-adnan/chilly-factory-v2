@@ -182,19 +182,21 @@ concurrency:
   cancel-in-progress: true
 permissions:
   contents: read
+  pull-requests: read
 jobs:
   php-wpcs-and-unit:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          persist-credentials: false
           fetch-depth: 0
-      - uses: shivammathur/setup-php@v2
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: "8.3"
           tools: composer, phpcs
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
       - name: Enforce Day-1 TDD
@@ -222,10 +224,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          fetch-depth: 2
-      - uses: gitleaks/gitleaks-action@v2
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Semgrep fast SAST
@@ -234,12 +237,11 @@ jobs:
           semgrep scan --config p/php --config p/javascript \
             --config p/owasp-top-ten --error .
       - name: Trivy critical and high scan
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          scan-type: fs
-          scanners: vuln,secret,misconfig
-          severity: CRITICAL,HIGH
-          exit-code: "1"
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work \
+            ghcr.io/aquasecurity/trivy:0.58.2 fs \
+            --scanners vuln,secret,misconfig \
+            --severity CRITICAL,HIGH --exit-code 1 .
       - name: Zizmor workflow audit
         run: |
           pipx install zizmor
@@ -250,7 +252,9 @@ jobs:
     container:
       image: mcr.microsoft.com/playwright:v1.49.0-noble
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Playwright smoke gate (mobile and desktop, light and dark)
         env:
           STAGING_URL: ${{ secrets.STAGING_URL }}
@@ -269,8 +273,10 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
       - name: Build dashboard telemetry
@@ -279,12 +285,12 @@ jobs:
         run: >-
           python3 scripts/factory/build_dashboard.py --env dev
           --out docs/dashboard/telemetry.json
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: docs/dashboard
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
 EOF_DEVCI
 
 cat <<'EOF_AUTOMERGE' > .github/workflows/dev-auto-merge.yml
@@ -292,7 +298,7 @@ name: Dev Auto-Merge Gate
 # Runs on default-branch code only; never checks out pull-request head
 # code, so fork pull requests cannot execute privileged code here.
 "on":
-  issue_comment:
+  issue_comment: # zizmor: ignore[dangerous-triggers] default-branch code only, never checks out PR head
     types: [created, edited]
   check_suite:
     types: [completed]
@@ -307,8 +313,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
       - name: Verify CI green and fail-closed reviewer verdict
@@ -327,27 +335,30 @@ name: Prod Deep Security and Release Gate
   workflow_dispatch:
 permissions:
   contents: read
-  security-events: write
+  pull-requests: read
 jobs:
   deep-security-audit:
+    permissions:
+      contents: read
+      pull-requests: read
+      security-events: write
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          persist-credentials: false
           fetch-depth: 0
       - name: Full-history Gitleaks scan
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Trivy full scan and CycloneDX SBOM
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          scan-type: fs
-          format: cyclonedx
-          output: sbom-prod.json
-          severity: CRITICAL,HIGH,MEDIUM
-          exit-code: "1"
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work \
+            ghcr.io/aquasecurity/trivy:0.58.2 fs \
+            --format cyclonedx --output sbom-prod.json \
+            --severity CRITICAL,HIGH,MEDIUM --exit-code 1 .
       - name: Check forbidden debug artifacts
         run: |
           if [ -d wp-content ]; then
@@ -355,7 +366,7 @@ jobs:
           fi
       # No dynamic scan against any real URL from this public repo:
       # target URLs and findings stay private. Run DAST separately.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: prod-security-sbom
           path: sbom-prod.json
@@ -387,7 +398,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Generic quality scan (security findings are never filed)
         run: |
           pipx install semgrep
@@ -828,7 +841,7 @@ def finding_title(finding):
     check_id = finding.get("check_id", "semgrep-rule")
     path = finding.get("path", "unknown")
     line = finding.get("start", {}).get("line", 0)
-    sig = hashlib.sha1(f"{check_id}:{path}:{line}".encode()).hexdigest()[:8]
+    sig = hashlib.sha256(f"{check_id}:{path}:{line}".encode()).hexdigest()[:8]
     return f"{TITLE_PREFIX}{sig}] {check_id} in {path}:{line}"
 
 
