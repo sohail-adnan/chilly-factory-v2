@@ -7,13 +7,18 @@ table to test:<path> (must exist), ci:<check>, or probe:<name>.
 Weakening a clause vs --base needs --policy-approved. Fail closed.
 """
 import argparse, pathlib, re, sys
-CLAUSE = re.compile(r"^-\s+((?:requires|ensures|invariants|forbidden|failure)-\d+):\s*(.+)$", re.M)
+CLAUSE = re.compile(r"^- ((?:requires|ensures|invariants|forbidden|failure)-\d+): ([^\n]+)$", re.M)
+CI_CHECKS={"php-wpcs-and-unit","fast-security","playwright-e2e","publish-dashboard"}
+PROBES={"secret-scan","reviewer","reviewer-contract-correctness","reviewer-exact-head","playwright"}
+HIGH_WORDS=("payment","login","supplier","security","auth","secret","checkout")
 EVID = re.compile(r"^\|\s*([a-z]+-\d+)\s*\|\s*(test|ci|probe):([^\s|]+)\s*\|", re.M)
 HIGH = {"requires", "ensures", "invariants", "forbidden", "failure"}
 LOW = {"requires", "ensures", "forbidden"}
 METRICS = ("rework_rounds", "escaped_defects", "lead_time", "tokens")
 
 def clauses(text): return dict(CLAUSE.findall(text))
+def dupes(items):
+    seen=set(); return [x for x in items if x in seen or seen.add(x)]
 
 def check(path, root=None, base_text=None, policy_approved=False):
     text = pathlib.Path(path).read_text(); root = pathlib.Path(root or ".")
@@ -22,6 +27,12 @@ def check(path, root=None, base_text=None, policy_approved=False):
     if not m: return ["missing 'Risk: high|low'"]
     need = HIGH if m.group(1) == "high" else LOW
     found = clauses(text); kinds = {k.rsplit("-", 1)[0] for k in found}
+    for d in dupes([c for c,_ in CLAUSE.findall(text)]): errors.append(f"duplicate clause {d}")
+    for d in dupes([c for c,_,_ in EVID.findall(text)]): errors.append(f"duplicate evidence {d}")
+    for cid,val in found.items():
+        if len(val.strip())<10: errors.append(f"{cid} clause text too short")
+    if m.group(1)=="low" and any(w in text.lower() for w in HIGH_WORDS):
+        errors.append("low risk but high-risk keywords present; use Risk: high")
     for k in sorted(need - kinds): errors.append(f"missing {k} clause")
     if m.group(1) == "high" and not any(
             "rollback" in v.lower() for k, v in found.items() if k.startswith("failure")):
@@ -30,16 +41,27 @@ def check(path, root=None, base_text=None, policy_approved=False):
     for cid in found:
         if cid not in evid: errors.append(f"{cid} has no evidence mapping"); continue
         kind, ref = evid[cid]
-        if kind == "test" and not (root / ref.split("::")[0]).exists():
-            errors.append(f"{cid} evidence test missing: {ref}")
+        if kind == "ci" and ref not in CI_CHECKS: errors.append(f"{cid} unknown ci check {ref}")
+        if kind == "probe" and ref not in PROBES: errors.append(f"{cid} unknown probe {ref}")
+        if kind == "test":
+            f,_,fn = ref.partition("::")
+            fp = root / f
+            if f.startswith(("/","../")) or not f.startswith("tests/") or not fp.is_file():
+                errors.append(f"{cid} evidence test invalid: {ref}")
+            elif fn and fn not in fp.read_text(): errors.append(f"{cid} test not found: {ref}")
     for metric in METRICS:
-        if not re.search(rf"^{metric}:\s*\S+", text, re.M):
+        if not re.search(rf"^{metric}:\s*(unknown|\d+.*)$", text, re.M):
             errors.append(f"missing metric {metric} (use unknown, never invent)")
     if base_text and not policy_approved:
         base = clauses(base_text)
+        if re.search(r"^Risk:\s*high", base_text, re.M) and m.group(1)=="low":
+            errors.append("risk downgrade without policy-approved")
+        base_evid = dict((c,(t,v)) for c,t,v in EVID.findall(base_text))
         for cid, val in base.items():
             if found.get(cid) != val:
                 errors.append(f"{cid} weakened/removed without policy-approved")
+            if evid.get(cid) != base_evid.get(cid):
+                errors.append(f"{cid} evidence changed without policy-approved")
     return errors
 
 def main():

@@ -38,7 +38,7 @@ class ContractTest(unittest.TestCase):
     def test_missing_test_file_fails(self):
         self.assertTrue(self.check(HIGH.replace("tests/test_check_contract.py", "tests/nope.py")))
     def test_low_risk_short_contract(self):
-        low = HIGH.replace("Risk: high", "Risk: low")
+        low = HIGH.replace("Risk: high", "Risk: low").replace("live charge","bad output")
         for line in ("- invariants-1: no secrets\n", "- failure-1: fail closed; rollback: revert PR\n"):
             low = low.replace(line, "")
         self.assertEqual(self.check(low), [])
@@ -46,4 +46,14 @@ class ContractTest(unittest.TestCase):
         weaker = HIGH.replace("no secrets", "few secrets")
         self.assertTrue(self.check(weaker, base_text=HIGH))
         self.assertEqual(self.check(weaker, base_text=HIGH, policy_approved=True), [])
+    def test_fake_evidence_fails(self):
+        self.assertTrue(self.check(HIGH.replace("ci:php-wpcs-and-unit","ci:nope")))
+        self.assertTrue(self.check(HIGH.replace("probe:secret-scan","probe:nope")))
+        self.assertTrue(self.check(HIGH.replace("test:tests/test_check_contract.py","test:/etc/passwd",1)))
+    def test_duplicate_and_short_fail(self):
+        self.assertTrue(self.check(HIGH+"- forbidden-1: nothing at all here\n"))
+        self.assertTrue(self.check(HIGH.replace("no secrets","x")))
+    def test_downgrade_fails(self):
+        self.assertTrue(self.check(HIGH.replace("Risk: high","Risk: low"),base_text=HIGH))
+        self.assertTrue(self.check(HIGH.replace("test:tests/test_check_contract.py","probe:reviewer",1),base_text=HIGH))
 if __name__ == "__main__": unittest.main()

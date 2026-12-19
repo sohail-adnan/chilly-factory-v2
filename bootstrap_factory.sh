@@ -188,7 +188,7 @@ if [ -d wp-content ]; then
   ran="$ran php-lint composer-install wpcs-lint"
 fi
 python3 tests/run.py
-for s in specs/SPEC-*.md; do grep -q "^Risk:" "$s" && python3 scripts/factory/check_contract.py "$s"; done
+for s in specs/SPEC-*.md; do grep -q "^Risk:" "$s" || continue; if git cat-file -e "main:$s" 2>/dev/null; then git show "main:$s" > /tmp/base-spec.md; python3 scripts/factory/check_contract.py "$s" --base /tmp/base-spec.md ${POLICY_APPROVED:+--policy-approved}; else python3 scripts/factory/check_contract.py "$s"; fi; done
 [ -x vendor/bin/phpunit ] && ran="$ran phpunit" || echo "NOTE: PHPUnit not run (vendor/bin/phpunit absent)"
 ran="$ran python-tests"
 find wp-content scripts \( -name '*.js' -o -name '*.mjs' \) -print0 2>/dev/null | xargs -0 -r -n1 node --check
@@ -1445,13 +1445,18 @@ table to test:<path> (must exist), ci:<check>, or probe:<name>.
 Weakening a clause vs --base needs --policy-approved. Fail closed.
 """
 import argparse, pathlib, re, sys
-CLAUSE = re.compile(r"^-\s+((?:requires|ensures|invariants|forbidden|failure)-\d+):\s*(.+)$", re.M)
+CLAUSE = re.compile(r"^- ((?:requires|ensures|invariants|forbidden|failure)-\d+): ([^\n]+)$", re.M)
+CI_CHECKS={"php-wpcs-and-unit","fast-security","playwright-e2e","publish-dashboard"}
+PROBES={"secret-scan","reviewer","reviewer-contract-correctness","reviewer-exact-head","playwright"}
+HIGH_WORDS=("payment","login","supplier","security","auth","secret","checkout")
 EVID = re.compile(r"^\|\s*([a-z]+-\d+)\s*\|\s*(test|ci|probe):([^\s|]+)\s*\|", re.M)
 HIGH = {"requires", "ensures", "invariants", "forbidden", "failure"}
 LOW = {"requires", "ensures", "forbidden"}
 METRICS = ("rework_rounds", "escaped_defects", "lead_time", "tokens")
 
 def clauses(text): return dict(CLAUSE.findall(text))
+def dupes(items):
+    seen=set(); return [x for x in items if x in seen or seen.add(x)]
 
 def check(path, root=None, base_text=None, policy_approved=False):
     text = pathlib.Path(path).read_text(); root = pathlib.Path(root or ".")
@@ -1460,6 +1465,12 @@ def check(path, root=None, base_text=None, policy_approved=False):
     if not m: return ["missing 'Risk: high|low'"]
     need = HIGH if m.group(1) == "high" else LOW
     found = clauses(text); kinds = {k.rsplit("-", 1)[0] for k in found}
+    for d in dupes([c for c,_ in CLAUSE.findall(text)]): errors.append(f"duplicate clause {d}")
+    for d in dupes([c for c,_,_ in EVID.findall(text)]): errors.append(f"duplicate evidence {d}")
+    for cid,val in found.items():
+        if len(val.strip())<10: errors.append(f"{cid} clause text too short")
+    if m.group(1)=="low" and any(w in text.lower() for w in HIGH_WORDS):
+        errors.append("low risk but high-risk keywords present; use Risk: high")
     for k in sorted(need - kinds): errors.append(f"missing {k} clause")
     if m.group(1) == "high" and not any(
             "rollback" in v.lower() for k, v in found.items() if k.startswith("failure")):
@@ -1468,16 +1479,27 @@ def check(path, root=None, base_text=None, policy_approved=False):
     for cid in found:
         if cid not in evid: errors.append(f"{cid} has no evidence mapping"); continue
         kind, ref = evid[cid]
-        if kind == "test" and not (root / ref.split("::")[0]).exists():
-            errors.append(f"{cid} evidence test missing: {ref}")
+        if kind == "ci" and ref not in CI_CHECKS: errors.append(f"{cid} unknown ci check {ref}")
+        if kind == "probe" and ref not in PROBES: errors.append(f"{cid} unknown probe {ref}")
+        if kind == "test":
+            f,_,fn = ref.partition("::")
+            fp = root / f
+            if f.startswith(("/","../")) or not f.startswith("tests/") or not fp.is_file():
+                errors.append(f"{cid} evidence test invalid: {ref}")
+            elif fn and fn not in fp.read_text(): errors.append(f"{cid} test not found: {ref}")
     for metric in METRICS:
-        if not re.search(rf"^{metric}:\s*\S+", text, re.M):
+        if not re.search(rf"^{metric}:\s*(unknown|\d+.*)$", text, re.M):
             errors.append(f"missing metric {metric} (use unknown, never invent)")
     if base_text and not policy_approved:
         base = clauses(base_text)
+        if re.search(r"^Risk:\s*high", base_text, re.M) and m.group(1)=="low":
+            errors.append("risk downgrade without policy-approved")
+        base_evid = dict((c,(t,v)) for c,t,v in EVID.findall(base_text))
         for cid, val in base.items():
             if found.get(cid) != val:
                 errors.append(f"{cid} weakened/removed without policy-approved")
+            if evid.get(cid) != base_evid.get(cid):
+                errors.append(f"{cid} evidence changed without policy-approved")
     return errors
 
 def main():
@@ -1534,7 +1556,7 @@ class ContractTest(unittest.TestCase):
     def test_missing_test_file_fails(self):
         self.assertTrue(self.check(HIGH.replace("tests/test_check_contract.py", "tests/nope.py")))
     def test_low_risk_short_contract(self):
-        low = HIGH.replace("Risk: high", "Risk: low")
+        low = HIGH.replace("Risk: high", "Risk: low").replace("live charge","bad output")
         for line in ("- invariants-1: no secrets\n", "- failure-1: fail closed; rollback: revert PR\n"):
             low = low.replace(line, "")
         self.assertEqual(self.check(low), [])
@@ -1542,6 +1564,16 @@ class ContractTest(unittest.TestCase):
         weaker = HIGH.replace("no secrets", "few secrets")
         self.assertTrue(self.check(weaker, base_text=HIGH))
         self.assertEqual(self.check(weaker, base_text=HIGH, policy_approved=True), [])
+    def test_fake_evidence_fails(self):
+        self.assertTrue(self.check(HIGH.replace("ci:php-wpcs-and-unit","ci:nope")))
+        self.assertTrue(self.check(HIGH.replace("probe:secret-scan","probe:nope")))
+        self.assertTrue(self.check(HIGH.replace("test:tests/test_check_contract.py","test:/etc/passwd",1)))
+    def test_duplicate_and_short_fail(self):
+        self.assertTrue(self.check(HIGH+"- forbidden-1: nothing at all here\n"))
+        self.assertTrue(self.check(HIGH.replace("no secrets","x")))
+    def test_downgrade_fails(self):
+        self.assertTrue(self.check(HIGH.replace("Risk: high","Risk: low"),base_text=HIGH))
+        self.assertTrue(self.check(HIGH.replace("test:tests/test_check_contract.py","probe:reviewer",1),base_text=HIGH))
 if __name__ == "__main__": unittest.main()
 EOF_T_CONTRACT
 cat <<'EOF_SPECS' > specs/README.md
