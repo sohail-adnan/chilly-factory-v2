@@ -1,0 +1,1453 @@
+#!/usr/bin/env bash
+# Lean factory v2 bootstrap (isolated public pilot).
+# Run in an empty directory: bash bootstrap_factory.sh
+# It generates files and runs unit tests. It does NOT create a GitHub
+# repository, push, change schedules, or use credentials.
+set -euo pipefail
+
+echo "==> Bootstrapping lean factory v2 pilot..."
+mkdir -p .github/workflows scripts/factory tests specs docs/dashboard runtime
+
+cat <<'EOF_AGENTS' > AGENTS.md
+# Lean Factory v2 Knowledge Base (isolated pilot)
+
+## Binding rules
+- This is an isolated pilot. It must not deploy to, sync with, or change
+  any production or staging system. Production is out of scope.
+- Provisioning and payments stay in DRY_RUN mode. No real orders, no
+  real charges, and no production credentials anywhere in this repo.
+- This repository is public. Never commit secrets, personal data,
+  internal hostnames or URLs, provider credentials, or security
+  findings. Report security issues privately (see SECURITY.md).
+- Tool priority: CLI first, MCP second, browser last (login, visual, human).
+- Playwright CLI is the default QA tool. No Done claim without mobile and
+  desktop, light and dark, hard-refreshed Playwright evidence.
+- No secrets or customer PII in code, issues, logs, or workflow files.
+  Run a secret scan before every push.
+- Third-party provider access is for the repository owner and the
+  coordinator only. End users never get wp-admin and never get direct
+  provider access.
+- Atomic scope: one issue per PR, at most 300 lines changed per PR.
+
+## Capacity caps
+- Active packages: 9. Build: 3. Validation: 3. Ready queue: 6.
+- Design: 2. Staging: 2.
+- Concurrent builders must not claim overlapping file paths. The
+  dispatcher enforces a file-path-overlap guard using each issue's
+  declared `Paths:` line.
+
+## WordPress and WooCommerce security policy
+Every PHP change must enforce:
+1. Nonces: wp_verify_nonce() or check_ajax_referer() on state-changing
+   POST, AJAX, and REST requests.
+2. Authorization: current_user_can() before privileged reads or writes.
+3. Prepared SQL: $wpdb->prepare() on every database query.
+4. Escaping: esc_html(), esc_attr(), esc_url(), or wp_kses_post() on output.
+5. Clean code: pass WPCS lint, no var_dump(), no WP_DEBUG overrides.
+
+## Day-1 TDD definition of done (builder)
+1. Red: write a failing test in tests/ and/or scripts/qa_gate.mjs first.
+2. Green: write the minimal secure implementation.
+3. Spec: add or update specs/SPEC-<issue>.md for new contracts.
+4. Verify: run python3 tests/run.py and the secret scan.
+5. PR: include "Closes #<issue>".
+
+## Reviewer contract (fail-closed)
+Audit the diff only after CI is green. Line 1 of the PR comment must be
+exactly one of:
+- VERDICT PASS reviewer head=<40-char-lowercase-sha>
+- VERDICT FAIL reviewer head=<40-char-lowercase-sha>
+The verdict is bound to the exact current head SHA. A stale, malformed,
+untrusted, or issue (non-PR) verdict never counts.
+
+## Protected paths, risk escalation, and auto-merge
+- Protected paths: .github/workflows/, AGENTS.md, scripts/factory/.
+  High-risk paths: anything matching payment, checkout, provisioning,
+  provider, supplier, or pricing. Changes in either set need the
+  policy-approved label from the repository owner plus an extra
+  security review; one reviewer alone is not enough there.
+- One reviewer is a single point of failure, and reviewer independence
+  is procedural because agents act through the owner account. The
+  risk-based escalation above is mandatory, not optional.
+- Auto-merge only for same-repository agent/* branches (never fork
+  pull requests), only when every check is SUCCESS, the latest
+  countable verdict is PASS for the current head, and there is no
+  needs-human label.
+- Never use pull_request_target with checkout of untrusted code.
+
+## Dispatcher and watchdog
+- Dispatcher cadence: every 5 minutes, hard finish box, quota guard
+  halts spawning below 500 GitHub API requests remaining.
+- The dispatcher writes runtime/next_spawn.json atomically and prints it.
+  The coordinator reads that plan and spawns subagents natively.
+  There is no spawn-hook environment variable and no webhook bridge;
+  spawning is polling, not event-driven. A future option is using the
+  owner's GitHub notification mailbox as a wake-up hint only, always
+  verified against the GitHub API, which remains the source of truth.
+- Watchdog cadence: every 60 seconds; it reclaims expired agent leases
+  and stale heartbeats.
+EOF_AGENTS
+
+cat <<'EOF_BACKLOG' > BACKLOG.md
+# Product and Engineering Backlog
+<!-- The proactive hunter promotes the top unchecked item into a ready
+     issue only when the ready queue is below its cap of 6. -->
+
+- [ ] Benchmark 1: example plugin settings screen with nonce, capability
+  check, escaping, and a failing-first test.
+  Paths: wp-content/plugins/example-settings, tests/test_example_settings.py
+- [ ] Benchmark 2: destination-style instant search filter with
+  Playwright coverage on a local fixture page.
+  Paths: wp-content/plugins/example-search, scripts/qa_gate.mjs
+- [ ] Benchmark 3: checkout dry-run guardrail test proving no live
+  provisioning or payment call is made in dry-run mode.
+  Paths: tests/test_checkout_guardrail.py
+EOF_BACKLOG
+
+cat <<'EOF_COMPOSER' > composer.json
+{
+  "name": "sohail-adnan/chilly-factory-v2",
+  "description": "Isolated lean factory pilot: WordPress/WooCommerce with WPCS gates",
+  "require": { "php": ">=8.3" },
+  "require-dev": {
+    "squizlabs/php_codesniffer": "^3.10",
+    "wp-coding-standards/wpcs": "^3.1",
+    "dealerdirect/phpcodesniffer-composer-installer": "^1.0",
+    "phpunit/phpunit": "^11.0"
+  },
+  "scripts": {
+    "lint": "phpcs --standard=WordPress-Extra --extensions=php --ignore=vendor,node_modules wp-content/"
+  },
+  "config": {
+    "allow-plugins": {
+      "dealerdirect/phpcodesniffer-composer-installer": true
+    }
+  }
+}
+EOF_COMPOSER
+
+cat <<'EOF_PACKAGE' > package.json
+{
+  "name": "factory-v2-e2e-gate",
+  "private": true,
+  "type": "module",
+  "scripts": { "test:e2e": "node scripts/qa_gate.mjs" },
+  "devDependencies": { "playwright": "1.49.0" }
+}
+EOF_PACKAGE
+
+cat <<'EOF_REQ' > requirements.txt
+zizmor>=1.0.0
+semgrep>=1.95.0
+EOF_REQ
+
+cat <<'EOF_GITLEAKS' > .gitleaks.toml
+title = "Factory v2 zero-leak secret policy"
+
+[extend]
+useDefault = true
+
+# Strict, regex-only allowlist: only the two dummy 40-hex test heads,
+# and only inside the verdict-parser test file. No directory-wide pass.
+[[allowlists]]
+description = "Dummy verdict test heads only"
+regexes = ['''a{40}''', '''b{40}''']
+paths = ['''tests/test_verdict_parser\.py''']
+EOF_GITLEAKS
+
+cat <<'EOF_GITIGNORE' > .gitignore
+runtime/
+vendor/
+node_modules/
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+semgrep.json
+sbom-prod.json
+test-results/
+playwright-report/
+EOF_GITIGNORE
+
+cat <<'EOF_DEVCI' > .github/workflows/dev-ci.yml
+name: Dev CI and Security Gate
+"on":
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+concurrency:
+  group: dev-ci-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  php-wpcs-and-unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          tools: composer, phpcs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Enforce Day-1 TDD
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          CHANGED=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+          if echo "$CHANGED" | grep -q '^wp-content/'; then
+            if ! echo "$CHANGED" | grep -qE '^(tests/|scripts/qa_gate\.mjs)'; then
+              echo "TDD violation: wp-content changed without a test change"
+              exit 1
+            fi
+          fi
+      - name: PHP lint, WPCS, unit tests
+        run: |
+          if [ -d wp-content ]; then
+            find wp-content -name '*.php' -print0 | xargs -0 -r -n1 php -l
+            composer install --no-interaction --prefer-dist
+            composer run lint
+          fi
+          python3 tests/run.py
+  fast-security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Semgrep fast SAST
+        run: |
+          pipx install semgrep
+          semgrep scan --config p/php --config p/javascript \
+            --config p/owasp-top-ten --error .
+      - name: Trivy critical and high scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scanners: vuln,secret,misconfig
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+      - name: Zizmor workflow audit
+        run: |
+          pipx install zizmor
+          zizmor --offline --min-severity medium .github/workflows/
+  playwright-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    container:
+      image: mcr.microsoft.com/playwright:v1.49.0-noble
+    steps:
+      - uses: actions/checkout@v4
+      - name: Playwright smoke gate (mobile and desktop, light and dark)
+        env:
+          STAGING_URL: ${{ secrets.STAGING_URL }}
+        run: |
+          npm install --no-save playwright@1.49.0
+          node scripts/qa_gate.mjs
+  publish-dashboard:
+    needs: [php-wpcs-and-unit, fast-security, playwright-e2e]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build dashboard telemetry
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          python3 scripts/factory/build_dashboard.py --env dev
+          --out docs/dashboard/telemetry.json
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs/dashboard
+      - id: deployment
+        uses: actions/deploy-pages@v4
+EOF_DEVCI
+
+cat <<'EOF_AUTOMERGE' > .github/workflows/dev-auto-merge.yml
+name: Dev Auto-Merge Gate
+# Runs on default-branch code only; never checks out pull-request head
+# code, so fork pull requests cannot execute privileged code here.
+"on":
+  issue_comment:
+    types: [created, edited]
+  check_suite:
+    types: [completed]
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  evaluate-merge:
+    if: >-
+      github.event_name == 'check_suite' ||
+      github.event.issue.pull_request != null
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify CI green and fail-closed reviewer verdict
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/factory/auto_merge_gate.py
+EOF_AUTOMERGE
+
+cat <<'EOF_PROD' > .github/workflows/prod-release.yml
+name: Prod Deep Security and Release Gate
+"on":
+  pull_request:
+    branches: [release/prod]
+  push:
+    branches: [release/prod]
+  workflow_dispatch:
+permissions:
+  contents: read
+  security-events: write
+jobs:
+  deep-security-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Full-history Gitleaks scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Trivy full scan and CycloneDX SBOM
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          format: cyclonedx
+          output: sbom-prod.json
+          severity: CRITICAL,HIGH,MEDIUM
+          exit-code: "1"
+      - name: Check forbidden debug artifacts
+        run: |
+          if [ -d wp-content ]; then
+            ! grep -RInE 'var_dump\(|WP_DEBUG.{0,4}true' wp-content/
+          fi
+      # No dynamic scan against any real URL from this public repo:
+      # target URLs and findings stay private. Run DAST separately.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prod-security-sbom
+          path: sbom-prod.json
+  deploy-production-placeholder:
+    needs: deep-security-audit
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+    steps:
+      - name: Placeholder only, does not deploy
+        run: |
+          echo "PLACEHOLDER: no deployment is performed by this job."
+          echo "Production is out of scope for this pilot. A real deploy"
+          echo "needs owner approval and a separately reviewed deploy step."
+EOF_PROD
+
+cat <<'EOF_BUGHUNTER' > .github/workflows/bug-hunter.yml
+name: Generic Quality Sweep (no public security findings)
+"on":
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+jobs:
+  scan-and-file:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generic quality scan (security findings are never filed)
+        run: |
+          pipx install semgrep
+          semgrep scan --config p/php --config p/javascript \
+            --json -o semgrep.json || true
+      - name: File generic quality issues only (max 2 per UTC day)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          python3 scripts/factory/file_bug_issues.py
+          --semgrep semgrep.json --max-daily 2
+EOF_BUGHUNTER
+
+cat <<'EOF_VERDICT' > scripts/factory/verdict_parser.py
+"""Fail-closed parser for reviewer verdicts bound to an exact head SHA."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+VERDICT_RE = re.compile(r"^VERDICT (PASS|FAIL) reviewer head=([0-9a-f]{40})$")
+
+
+@dataclass(frozen=True)
+class VerdictResult:
+    countable: bool
+    reason: str | None = None
+    verdict: str | None = None
+    head: str | None = None
+
+
+def _to_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def parse_verdict(body, *, current_head, author, trusted_authors,
+                  on_pull_request):
+    if not on_pull_request:
+        return VerdictResult(False, reason="on_issue_not_pr")
+    if author not in trusted_authors:
+        return VerdictResult(False, reason="untrusted_author")
+    first_line = (body or "").split("\n", 1)[0].rstrip("\r").strip(" \t")
+    if not first_line or first_line[0] in ">#`":
+        return VerdictResult(False, reason="wrong_format")
+    match = VERDICT_RE.match(first_line)
+    if not match:
+        return VerdictResult(False, reason="wrong_format")
+    verdict, head = match.groups()
+    if head != current_head:
+        return VerdictResult(False, reason="stale_head",
+                             verdict=verdict, head=head)
+    return VerdictResult(True, verdict=verdict, head=head)
+
+
+def verdict_supersedes(stored, *, comment_id, comment_created_at):
+    if stored is None:
+        return True
+    if stored["verdict_comment_id"] == comment_id:
+        return False
+    return (_to_utc(comment_created_at), comment_id) > (
+        _to_utc(stored["verdict_created_at"]),
+        stored["verdict_comment_id"],
+    )
+EOF_VERDICT
+
+cat <<'EOF_DISPATCHER' > scripts/factory/dispatcher.py
+#!/usr/bin/env python3
+"""Factory dispatcher: one GraphQL query, writes a spawn plan.
+
+Cadence is every 5 minutes with a hard finish box. The dispatcher never
+spawns agents itself and has no spawn-hook variable: it atomically
+writes runtime/next_spawn.json and prints it, and the Muse coordinator
+reads that plan and spawns subagents natively.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HARD_FINISH_SEC = 120
+QUOTA_HALT_BELOW = 500
+CAPS = {
+    "active": 9,
+    "build": 3,
+    "validation": 3,
+    "ready_queue": 6,
+    "design": 2,
+    "staging": 2,
+}
+
+GRAPHQL_QUERY = """
+query($owner: String!, $name: String!) {
+  rateLimit { remaining resetAt }
+  repository(owner: $owner, name: $name) {
+    readyIssues: issues(first: 20, states: OPEN, labels: ["ready"],
+      orderBy: {field: CREATED_AT, direction: ASC}) {
+      nodes { number title body labels(first: 10) { nodes { name } } }
+    }
+    inProgressIssues: issues(first: 20, states: OPEN,
+      labels: ["in-progress"]) {
+      nodes { number title body labels(first: 10) { nodes { name } } }
+    }
+    openPRs: pullRequests(first: 20, states: OPEN,
+      orderBy: {field: UPDATED_AT, direction: DESC}) {
+      nodes {
+        number title headRefName headRefOid
+        labels(first: 10) { nodes { name } }
+        commits(last: 1) {
+          nodes { commit { statusCheckRollup { state } } }
+        }
+        comments(last: 20) { nodes { body } }
+      }
+    }
+  }
+}
+"""
+
+
+def declared_paths(body):
+    """Parse a 'Paths: a, b' line from an issue body into prefixes."""
+    for line in (body or "").splitlines():
+        stripped = line.strip()
+        if stripped.lower().startswith("paths:"):
+            raw = stripped.split(":", 1)[1]
+            return [p.strip().strip("/") for p in raw.split(",") if p.strip()]
+    return []
+
+
+def paths_overlap(left, right):
+    for a in left:
+        for b in right:
+            if a == b or a.startswith(b + "/") or b.startswith(a + "/"):
+                return True
+    return False
+
+
+def _labels(node):
+    return {item["name"] for item in node.get("labels", {}).get("nodes", [])}
+
+
+def build_plan(data):
+    """Pure planning logic, unit-tested without any network access."""
+    remaining = data["rateLimit"]["remaining"]
+    if remaining < QUOTA_HALT_BELOW:
+        return {"action": "halt_quota_low", "quota_remaining": remaining,
+                "caps": CAPS, "spawns": []}
+    repo = data["repository"]
+    open_prs = repo["openPRs"]["nodes"]
+    ready = repo["readyIssues"]["nodes"][:CAPS["ready_queue"]]
+    in_progress = repo["inProgressIssues"]["nodes"]
+    spawns = []
+
+    reviewers = 0
+    for pr in open_prs:
+        if reviewers >= CAPS["validation"]:
+            break
+        if "needs-human" in _labels(pr):
+            continue
+        commits = pr.get("commits", {}).get("nodes", [])
+        rollup = None
+        if commits:
+            rollup = (commits[0]["commit"].get("statusCheckRollup")
+                      or {}).get("state")
+        head = pr["headRefOid"]
+        has_pass = any(
+            (c.get("body") or "").splitlines()
+            and c["body"].splitlines()[0].strip()
+            == f"VERDICT PASS reviewer head={head}"
+            for c in pr.get("comments", {}).get("nodes", [])
+        )
+        if rollup == "SUCCESS" and not has_pass:
+            spawns.append({"lane": "reviewer", "pr": pr["number"],
+                           "head": head})
+            reviewers += 1
+
+    claimed = []
+    for issue in in_progress:
+        claimed.extend(declared_paths(issue.get("body")))
+    builders = len(in_progress)
+    active = len(in_progress) + len(open_prs)
+    for issue in ready:
+        if builders >= CAPS["build"] or active >= CAPS["active"]:
+            break
+        if "needs-human" in _labels(issue):
+            continue
+        paths = declared_paths(issue.get("body"))
+        if paths and paths_overlap(paths, claimed):
+            continue
+        spawns.append({"lane": "builder", "mode": "new_issue",
+                       "issue": issue["number"], "title": issue["title"],
+                       "paths": paths})
+        claimed.extend(paths)
+        builders += 1
+        active += 1
+
+    if not spawns and not open_prs and not ready and not in_progress:
+        spawns.append({"lane": "proactive-hunter",
+                       "mode": "audit_or_promote_backlog"})
+    return {"action": "spawn", "quota_remaining": remaining,
+            "caps": CAPS, "spawns": spawns}
+
+
+def write_plan_atomically(plan, path=Path("runtime/next_spawn.json")):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(plan, indent=2), encoding="utf-8")
+    tmp.replace(path)
+    return path
+
+
+def detect_repo():
+    repo = os.environ.get("FACTORY_REPO", "").strip()
+    if not repo:
+        repo = subprocess.check_output(
+            ["gh", "repo", "view", "--json", "nameWithOwner",
+             "-q", ".nameWithOwner"],
+            text=True, timeout=10).strip()
+    owner, name = repo.split("/", 1)
+    return owner, name
+
+
+def main():
+    start = time.monotonic()
+    owner, name = detect_repo()
+    out = subprocess.check_output(
+        ["gh", "api", "graphql", "-f", f"query={GRAPHQL_QUERY}",
+         "-f", f"owner={owner}", "-f", f"name={name}"],
+        text=True, timeout=30)
+    plan = build_plan(json.loads(out)["data"])
+    plan["elapsed_sec"] = round(time.monotonic() - start, 2)
+    if plan["elapsed_sec"] > HARD_FINISH_SEC:
+        plan = {"action": "halt_finish_box_exceeded",
+                "elapsed_sec": plan["elapsed_sec"], "spawns": []}
+    write_plan_atomically(plan)
+    print(json.dumps(plan))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+EOF_DISPATCHER
+
+cat <<'EOF_WATCHDOG' > scripts/factory/watchdog.py
+#!/usr/bin/env python3
+"""Watchdog: 60-second lease and heartbeat reclaimer.
+
+Leases live in runtime/leases.json as a list of records with agent,
+issue, heartbeat_at (ISO 8601 UTC), and optional worktree. A lease whose
+heartbeat is older than the TTL is reclaimed and reported so the
+coordinator can reassign the work. Nothing is deleted outside runtime/.
+"""
+from __future__ import annotations
+
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+LEASE_TTL_SEC = 180
+LEASES_PATH = Path("runtime/leases.json")
+
+
+def _parse(ts):
+    dt = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def reclaim_expired(leases, now, ttl_sec=LEASE_TTL_SEC):
+    """Return (kept, reclaimed). Pure logic, unit-tested."""
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    kept, reclaimed = [], []
+    for lease in leases:
+        try:
+            age = (now - _parse(lease["heartbeat_at"])).total_seconds()
+        except (KeyError, ValueError):
+            reclaimed.append({**lease, "reason": "invalid_heartbeat"})
+            continue
+        if age > ttl_sec:
+            reclaimed.append({**lease, "reason": "heartbeat_expired",
+                              "age_sec": round(age)})
+        else:
+            kept.append(lease)
+    return kept, reclaimed
+
+
+def main():
+    leases = []
+    if LEASES_PATH.exists():
+        leases = json.loads(LEASES_PATH.read_text(encoding="utf-8"))
+    kept, reclaimed = reclaim_expired(leases, datetime.now(timezone.utc))
+    LEASES_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp = LEASES_PATH.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(kept, indent=2), encoding="utf-8")
+    tmp.replace(LEASES_PATH)
+    print(json.dumps({"kept": len(kept), "reclaimed": reclaimed}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+EOF_WATCHDOG
+
+cat <<'EOF_MERGE' > scripts/factory/auto_merge_gate.py
+#!/usr/bin/env python3
+"""Squash-merge agent/* PRs only when every gate passes (fail-closed)."""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from verdict_parser import parse_verdict, verdict_supersedes  # noqa: E402
+
+TRUSTED_AUTHORS = frozenset(
+    a.strip() for a in
+    os.environ.get("TRUSTED_VERDICT_AUTHORS", "sohail-adnan").split(",")
+    if a.strip())
+PROTECTED_PREFIXES = (".github/workflows/", "AGENTS.md", "scripts/factory/")
+HIGH_RISK_MARKERS = ("payment", "checkout", "provisioning", "provider",
+                     "supplier", "pricing")
+
+
+def evaluate_pr(pr, trusted_authors=TRUSTED_AUTHORS):
+    """Return (mergeable, reason). Pure logic, unit-tested."""
+    if pr.get("isCrossRepository"):
+        return False, "fork_pull_request_never_auto_merges"
+    if not pr.get("headRefName", "").startswith("agent/"):
+        return False, "not_agent_branch"
+    labels = {item["name"] for item in pr.get("labels", [])}
+    if "needs-human" in labels:
+        return False, "needs_human"
+    touched = [f["path"] for f in pr.get("files", [])]
+    if (any(p.startswith(PROTECTED_PREFIXES) for p in touched)
+            and "policy-approved" not in labels):
+        return False, "protected_path_without_policy_approved"
+    if (any(marker in p.lower() for p in touched
+            for marker in HIGH_RISK_MARKERS)
+            and "policy-approved" not in labels):
+        return False, "high_risk_path_without_policy_approved"
+    checks = pr.get("statusCheckRollup") or []
+    if not checks:
+        return False, "no_checks"
+    for check in checks:
+        conclusion = check.get("conclusion") or check.get("state")
+        if conclusion != "SUCCESS":
+            return False, "checks_not_all_success"
+    head = pr["headRefOid"]
+    latest = None
+    for idx, comment in enumerate(pr.get("comments", [])):
+        result = parse_verdict(
+            comment.get("body", ""), current_head=head,
+            author=(comment.get("author") or {}).get("login", ""),
+            trusted_authors=trusted_authors, on_pull_request=True)
+        if not result.countable:
+            continue
+        created = datetime.fromisoformat(
+            comment["createdAt"].replace("Z", "+00:00"))
+        cid = int(comment.get("databaseId") or idx + 1)
+        if verdict_supersedes(latest, comment_id=cid,
+                              comment_created_at=created):
+            latest = {"verdict_comment_id": cid,
+                      "verdict_created_at": created,
+                      "verdict": result.verdict}
+    if latest is None:
+        return False, "no_countable_verdict"
+    if latest["verdict"] != "PASS":
+        return False, "latest_verdict_fail"
+    return True, "ci_green_and_verdict_pass"
+
+
+def gh_json(args):
+    out = subprocess.check_output(["gh", *args], text=True, timeout=30)
+    return json.loads(out)
+
+
+def main():
+    prs = gh_json(["pr", "list", "--state", "open", "--json",
+                   "number,headRefName,headRefOid,isCrossRepository,"
+                   "labels,files,statusCheckRollup,comments"])
+    for pr in prs:
+        mergeable, reason = evaluate_pr(pr)
+        print(f"PR #{pr['number']}: mergeable={mergeable} reason={reason}")
+        if mergeable:
+            subprocess.check_call(
+                ["gh", "pr", "merge", str(pr["number"]),
+                 "--squash", "--delete-branch"])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+EOF_MERGE
+
+cat <<'EOF_BUGS' > scripts/factory/file_bug_issues.py
+#!/usr/bin/env python3
+"""File deduplicated ready,bug issues, capped per UTC day (not per run)."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+TITLE_PREFIX = "[BugSweep:"
+SECURITY_MARKERS = ("security", "owasp", "xss", "sqli", "injection",
+                    "csrf", "auth", "secret", "vulnerab", "crypto")
+
+
+def is_publicly_fileable(finding):
+    """Only generic quality findings may become public issues.
+
+    Security findings are never filed publicly: that would disclose a
+    vulnerability before a fix exists. They are counted and suppressed;
+    report them privately per SECURITY.md.
+    """
+    check_id = str(finding.get("check_id", "")).lower()
+    return not any(marker in check_id for marker in SECURITY_MARKERS)
+
+
+def finding_title(finding):
+    check_id = finding.get("check_id", "semgrep-rule")
+    path = finding.get("path", "unknown")
+    line = finding.get("start", {}).get("line", 0)
+    sig = hashlib.sha1(f"{check_id}:{path}:{line}".encode()).hexdigest()[:8]
+    return f"{TITLE_PREFIX}{sig}] {check_id} in {path}:{line}"
+
+
+def count_filed_today(existing_issues, today):
+    """Count BugSweep issues already created on this UTC date."""
+    count = 0
+    for issue in existing_issues:
+        if not issue.get("title", "").startswith(TITLE_PREFIX):
+            continue
+        created = issue.get("createdAt", "")
+        try:
+            created_date = datetime.fromisoformat(
+                created.replace("Z", "+00:00")).astimezone(
+                    timezone.utc).date()
+        except ValueError:
+            continue
+        if created_date == today:
+            count += 1
+    return count
+
+
+def plan_filings(findings, existing_issues, today, max_daily=2):
+    """Return findings to file now. Pure logic, unit-tested."""
+    budget = max_daily - count_filed_today(existing_issues, today)
+    if budget <= 0:
+        return []
+    existing_titles = {i.get("title") for i in existing_issues}
+    planned = []
+    for finding in findings:
+        if len(planned) >= budget:
+            break
+        if not is_publicly_fileable(finding):
+            continue
+        if finding_title(finding) in existing_titles:
+            continue
+        planned.append(finding)
+    return planned
+
+
+def gh_json(args):
+    out = subprocess.check_output(["gh", *args], text=True, timeout=30)
+    return json.loads(out)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--semgrep", required=True)
+    parser.add_argument("--max-daily", type=int, default=2)
+    args = parser.parse_args()
+    report = Path(args.semgrep)
+    if not report.exists():
+        print("No Semgrep report; nothing to file.")
+        return 0
+    findings = json.loads(report.read_text(encoding="utf-8")).get(
+        "results", [])
+    existing = gh_json(["issue", "list", "--state", "all", "--limit",
+                        "200", "--json", "title,createdAt"])
+    today = datetime.now(timezone.utc).date()
+    planned = plan_filings(findings, existing, today, args.max_daily)
+    for finding in planned:
+        title = finding_title(finding)
+        message = finding.get("extra", {}).get(
+            "message", "Generic quality finding")
+        body = (
+            "Automated generic quality sweep finding.\n\n"
+            f"- Rule: {finding.get('check_id')}\n"
+            f"- Location: {finding.get('path')}:"
+            f"{finding.get('start', {}).get('line', 0)}\n"
+            f"- Details: {message}\n\n"
+            "Acceptance: failing test first, fix per AGENTS.md, "
+            "python3 tests/run.py and dev CI green.\n")
+        subprocess.check_call(
+            ["gh", "issue", "create", "--title", title, "--body", body,
+             "--label", "ready,bug"])
+    print(f"Filed {len(planned)} new bug issue(s); "
+          f"daily cap is {args.max_daily} per UTC day.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+EOF_BUGS
+
+cat <<'EOF_DASH_PY' > scripts/factory/build_dashboard.py
+#!/usr/bin/env python3
+"""Build public-safe dashboard telemetry JSON (counts and gates only).
+
+Never publishes endpoints, URLs, quota, or internal state: this
+repository and its Pages dashboard are public.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+def gh_json(args):
+    try:
+        out = subprocess.check_output(["gh", *args], text=True, timeout=15)
+        return json.loads(out)
+    except Exception:
+        return {}
+
+
+def build_payload(env, open_prs, ready, needs_human):
+    return {
+        "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "environment": env,
+        "doc": {
+            "open_prs": len(open_prs) if isinstance(open_prs, list) else 0,
+            "ready_queue": len(ready) if isinstance(ready, list) else 0,
+            "needs_human": (len(needs_human)
+                            if isinstance(needs_human, list) else 0),
+        },
+        "soc": {
+            "gates_enforced": ["Day-1-TDD", "WPCS", "Gitleaks",
+                               "Semgrep", "Trivy", "Zizmor",
+                               "Playwright-E2E"],
+            "prod_human_approval": "required (repository owner)",
+            "last_pipeline_env": env,
+        },
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--env", default="dev")
+    parser.add_argument("--out", default="docs/dashboard/telemetry.json")
+    args = parser.parse_args()
+    payload = build_payload(
+        args.env,
+        gh_json(["pr", "list", "--state", "open", "--json", "number"]),
+        gh_json(["issue", "list", "--label", "ready", "--json", "number"]),
+        gh_json(["issue", "list", "--label", "needs-human",
+                 "--json", "number"]),
+    )
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    print(f"Wrote {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+
+EOF_DASH_PY
+chmod +x scripts/factory/*.py
+
+cat <<'EOF_RUN' > tests/run.py
+#!/usr/bin/env python3
+"""Day-1 test runner: 100% pass bar, no quarantined tests."""
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+
+def main():
+    root = Path(__file__).resolve().parents[1]
+    rc = subprocess.call(
+        [sys.executable, "-m", "unittest", "discover", "-s", "tests",
+         "-p", "test_*.py", "-v"], cwd=root)
+    if rc != 0:
+        return rc
+    phpunit = root / "vendor" / "bin" / "phpunit"
+    if phpunit.exists():
+        return subprocess.call([str(phpunit), "--colors=never"], cwd=root)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+EOF_RUN
+chmod +x tests/run.py
+
+cat <<'EOF_T_VERDICT' > tests/test_verdict_parser.py
+import sys
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]
+                       / "scripts" / "factory"))
+from verdict_parser import parse_verdict, verdict_supersedes  # noqa: E402
+
+HEAD = "a" * 40
+OLD = "b" * 40
+TRUSTED = frozenset({"sohail-adnan"})
+
+
+def parse(body, author="sohail-adnan", on_pr=True, head=HEAD):
+    return parse_verdict(body, current_head=head, author=author,
+                         trusted_authors=TRUSTED, on_pull_request=on_pr)
+
+
+class TestVerdictParser(unittest.TestCase):
+    def test_valid_pass_and_fail(self):
+        self.assertTrue(parse(f"VERDICT PASS reviewer head={HEAD}").countable)
+        self.assertEqual(
+            parse(f"VERDICT FAIL reviewer head={HEAD}\n- Fix nonce").verdict,
+            "FAIL")
+
+    def test_fail_closed_cases(self):
+        cases = [
+            (parse(f"prose\nVERDICT PASS reviewer head={HEAD}"),
+             "wrong_format"),
+            (parse(f"> VERDICT PASS reviewer head={HEAD}"), "wrong_format"),
+            (parse(f"VERDICT PASS reviewer head={OLD}"), "stale_head"),
+            (parse(f"VERDICT PASS reviewer head={HEAD}",
+                   author="random-bot"), "untrusted_author"),
+            (parse(f"VERDICT PASS reviewer head={HEAD}", on_pr=False),
+             "on_issue_not_pr"),
+            (parse(""), "wrong_format"),
+        ]
+        for result, reason in cases:
+            self.assertFalse(result.countable)
+            self.assertEqual(result.reason, reason)
+
+    def test_supersedes_is_utc_safe(self):
+        stored = {"verdict_comment_id": 1,
+                  "verdict_created_at": datetime(2026, 12, 19, 12, 0)}
+        later = datetime(2026, 12, 19, 12, 5, tzinfo=timezone.utc)
+        self.assertTrue(verdict_supersedes(
+            stored, comment_id=2, comment_created_at=later))
+        self.assertFalse(verdict_supersedes(
+            stored, comment_id=1,
+            comment_created_at=datetime(2026, 12, 19, 12, 0)))
+
+
+if __name__ == "__main__":
+    unittest.main()
+EOF_T_VERDICT
+
+cat <<'EOF_T_DISP' > tests/test_dispatcher.py
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]
+                       / "scripts" / "factory"))
+from dispatcher import (CAPS, build_plan, declared_paths,  # noqa: E402
+                        paths_overlap, write_plan_atomically)
+
+
+def issue(number, paths="", labels=None):
+    body = f"Paths: {paths}" if paths else ""
+    return {"number": number, "title": f"Issue {number}", "body": body,
+            "labels": {"nodes": [{"name": n} for n in (labels or [])]}}
+
+
+def data(ready=None, in_progress=None, prs=None, remaining=4000):
+    return {"rateLimit": {"remaining": remaining},
+            "repository": {
+                "readyIssues": {"nodes": ready or []},
+                "inProgressIssues": {"nodes": in_progress or []},
+                "openPRs": {"nodes": prs or []}}}
+
+
+class TestDispatcher(unittest.TestCase):
+    def test_caps_match_approved_values(self):
+        self.assertEqual(CAPS, {"active": 9, "build": 3, "validation": 3,
+                                "ready_queue": 6, "design": 2, "staging": 2})
+
+    def test_quota_halt_below_500(self):
+        plan = build_plan(data(ready=[issue(1)], remaining=499))
+        self.assertEqual(plan["action"], "halt_quota_low")
+        self.assertEqual(plan["spawns"], [])
+
+    def test_build_cap_and_overlap_guard(self):
+        ready = [issue(1, "wp-content/plugins/a"),
+                 issue(2, "wp-content/plugins/a/sub"),
+                 issue(3, "wp-content/plugins/b"),
+                 issue(4, "wp-content/plugins/c"),
+                 issue(5, "wp-content/plugins/d")]
+        plan = build_plan(data(ready=ready))
+        builders = [s for s in plan["spawns"] if s["lane"] == "builder"]
+        self.assertEqual([b["issue"] for b in builders], [1, 3, 4])
+
+    def test_in_progress_paths_block_overlap(self):
+        plan = build_plan(data(
+            ready=[issue(2, "wp-content/themes/x")],
+            in_progress=[issue(1, "wp-content/themes/x")]))
+        self.assertEqual(plan["spawns"], [])
+
+    def test_paths_parsing_and_overlap(self):
+        self.assertEqual(declared_paths("Paths: a/b, c/d"), ["a/b", "c/d"])
+        self.assertTrue(paths_overlap(["a/b"], ["a"]))
+        self.assertFalse(paths_overlap(["a/b"], ["a/c"]))
+
+    def test_atomic_write(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "runtime" / "next_spawn.json"
+            write_plan_atomically({"spawns": []}, path)
+            self.assertEqual(json.loads(path.read_text()), {"spawns": []})
+            self.assertFalse(path.with_suffix(".json.tmp").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
+EOF_T_DISP
+
+cat <<'EOF_T_WATCH' > tests/test_watchdog.py
+import sys
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]
+                       / "scripts" / "factory"))
+from watchdog import reclaim_expired  # noqa: E402
+
+NOW = datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)
+
+
+def lease(agent, age_sec):
+    ts = (NOW - timedelta(seconds=age_sec)).isoformat()
+    return {"agent": agent, "issue": 1, "heartbeat_at": ts}
+
+
+class TestWatchdog(unittest.TestCase):
+    def test_fresh_kept_expired_reclaimed(self):
+        kept, reclaimed = reclaim_expired(
+            [lease("a", 30), lease("b", 600)], NOW, ttl_sec=180)
+        self.assertEqual([k["agent"] for k in kept], ["a"])
+        self.assertEqual(reclaimed[0]["agent"], "b")
+        self.assertEqual(reclaimed[0]["reason"], "heartbeat_expired")
+
+    def test_invalid_heartbeat_reclaimed(self):
+        kept, reclaimed = reclaim_expired(
+            [{"agent": "x", "heartbeat_at": "not-a-date"}], NOW)
+        self.assertEqual(kept, [])
+        self.assertEqual(reclaimed[0]["reason"], "invalid_heartbeat")
+
+
+if __name__ == "__main__":
+    unittest.main()
+EOF_T_WATCH
+
+cat <<'EOF_T_MERGE' > tests/test_auto_merge_gate.py
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]
+                       / "scripts" / "factory"))
+from auto_merge_gate import evaluate_pr  # noqa: E402
+
+HEAD = "a" * 40
+
+
+def pr(**overrides):
+    base = {
+        "headRefName": "agent/issue-1",
+        "headRefOid": HEAD,
+        "labels": [],
+        "files": [{"path": "wp-content/plugins/x/x.php"}],
+        "statusCheckRollup": [{"conclusion": "SUCCESS"}],
+        "comments": [{
+            "body": f"VERDICT PASS reviewer head={HEAD}",
+            "author": {"login": "sohail-adnan"},
+            "createdAt": "2026-12-19T12:00:00Z",
+            "databaseId": 10,
+        }],
+    }
+    base.update(overrides)
+    return base
+
+
+class TestAutoMergeGate(unittest.TestCase):
+    def test_happy_path(self):
+        self.assertEqual(evaluate_pr(pr()),
+                         (True, "ci_green_and_verdict_pass"))
+
+    def test_blocks(self):
+        cases = [
+            (pr(headRefName="feature/x"), "not_agent_branch"),
+            (pr(isCrossRepository=True),
+             "fork_pull_request_never_auto_merges"),
+            (pr(files=[{"path": "wp-content/plugins/x/payment.php"}]),
+             "high_risk_path_without_policy_approved"),
+            (pr(labels=[{"name": "needs-human"}]), "needs_human"),
+            (pr(files=[{"path": "AGENTS.md"}]),
+             "protected_path_without_policy_approved"),
+            (pr(statusCheckRollup=[]), "no_checks"),
+            (pr(statusCheckRollup=[{"conclusion": "FAILURE"}]),
+             "checks_not_all_success"),
+            (pr(statusCheckRollup=[{"conclusion": None}]),
+             "checks_not_all_success"),
+            (pr(comments=[]), "no_countable_verdict"),
+        ]
+        for candidate, reason in cases:
+            self.assertEqual(evaluate_pr(candidate), (False, reason))
+
+    def test_policy_approved_protected_path_allowed(self):
+        ok, _ = evaluate_pr(pr(
+            files=[{"path": "scripts/factory/dispatcher.py"}],
+            labels=[{"name": "policy-approved"}]))
+        self.assertTrue(ok)
+
+    def test_latest_fail_beats_earlier_pass(self):
+        comments = pr()["comments"] + [{
+            "body": f"VERDICT FAIL reviewer head={HEAD}",
+            "author": {"login": "sohail-adnan"},
+            "createdAt": "2026-12-19T12:05:00Z",
+            "databaseId": 11,
+        }]
+        self.assertEqual(evaluate_pr(pr(comments=comments)),
+                         (False, "latest_verdict_fail"))
+
+
+if __name__ == "__main__":
+    unittest.main()
+EOF_T_MERGE
+
+cat <<'EOF_T_BUGS' > tests/test_file_bug_issues.py
+import sys
+import unittest
+from datetime import date
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]
+                       / "scripts" / "factory"))
+from file_bug_issues import (count_filed_today, finding_title,  # noqa: E402
+                             is_publicly_fileable, plan_filings)
+
+TODAY = date(2026, 12, 19)
+
+
+def finding(n):
+    return {"check_id": f"rule-{n}", "path": f"wp-content/x{n}.php",
+            "start": {"line": n}, "extra": {"message": "m"}}
+
+
+def existing(n, created):
+    return {"title": finding_title(finding(n)), "createdAt": created}
+
+
+class TestBugFiler(unittest.TestCase):
+    def test_daily_cap_not_per_run(self):
+        already = [existing(90, "2026-12-19T01:00:00Z"),
+                   existing(91, "2026-12-19T05:00:00Z")]
+        self.assertEqual(count_filed_today(already, TODAY), 2)
+        self.assertEqual(
+            plan_filings([finding(1), finding(2)], already, TODAY), [])
+
+    def test_yesterday_does_not_consume_budget(self):
+        already = [existing(90, "2026-12-18T23:00:00Z")]
+        planned = plan_filings(
+            [finding(1), finding(2), finding(3)], already, TODAY)
+        self.assertEqual(len(planned), 2)
+
+    def test_security_findings_never_filed_publicly(self):
+        sec = {"check_id": "php.lang.security.xss", "path": "x.php",
+               "start": {"line": 1}, "extra": {"message": "m"}}
+        self.assertFalse(is_publicly_fileable(sec))
+        self.assertEqual(plan_filings([sec], [], TODAY), [])
+
+    def test_dedupe_by_title(self):
+        already = [existing(1, "2026-12-18T10:00:00Z")]
+        planned = plan_filings([finding(1), finding(2)], already, TODAY)
+        self.assertEqual([finding_title(p) for p in planned],
+                         [finding_title(finding(2))])
+
+
+if __name__ == "__main__":
+    unittest.main()
+EOF_T_BUGS
+
+cat <<'EOF_QA' > scripts/qa_gate.mjs
+// Playwright smoke gate: mobile + desktop, light + dark evidence.
+// Without STAGING_URL it verifies nothing live and exits 0, saying so.
+const targetUrl = process.env.STAGING_URL || "";
+
+if (!targetUrl) {
+  console.log("STAGING_URL not set; skipping live Playwright smoke gate.");
+  process.exit(0);
+}
+
+const { chromium } = await import("playwright");
+const browser = await chromium.launch();
+const views = [
+  { name: "desktop-light", width: 1440, height: 900, scheme: "light" },
+  { name: "desktop-dark", width: 1440, height: 900, scheme: "dark" },
+  { name: "mobile-light", width: 390, height: 844, scheme: "light" },
+  { name: "mobile-dark", width: 390, height: 844, scheme: "dark" },
+];
+
+try {
+  for (const view of views) {
+    const context = await browser.newContext({
+      viewport: { width: view.width, height: view.height },
+      colorScheme: view.scheme,
+    });
+    const page = await context.newPage();
+    const response = await page.goto(targetUrl, {
+      waitUntil: "domcontentloaded",
+      timeout: 20000,
+    });
+    if (!response || response.status() >= 400) {
+      throw new Error(
+        `Staging smoke failed (${view.name}) status ${response?.status()}`,
+      );
+    }
+    await page.screenshot({ path: `test-results/${view.name}.png` });
+    await context.close();
+    console.log(`Playwright smoke passed: ${view.name}`);
+  }
+} finally {
+  await browser.close();
+}
+EOF_QA
+
+cat <<'EOF_TELEMETRY' > docs/dashboard/telemetry.json
+{
+  "generated_at_utc": "bootstrap",
+  "environment": "bootstrap",
+  "doc": { "open_prs": 0, "ready_queue": 0, "needs_human": 0 },
+  "soc": {
+    "gates_enforced": ["Day-1-TDD", "WPCS", "Gitleaks", "Semgrep",
+                        "Trivy", "Zizmor", "Playwright-E2E"],
+    "prod_human_approval": "required (repository owner)",
+    "last_pipeline_env": "bootstrap"
+  }
+}
+EOF_TELEMETRY
+
+cat <<'EOF_DASH_HTML' > docs/dashboard/index.html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lean Factory v2 Pilot Monitor</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #0b0f17;
+         color: #e5e7eb; margin: 0; padding: 24px; }
+  h1 { font-size: 1.4rem; margin: 0 0 8px; }
+  .meta { color: #9ca3af; font-size: 0.85rem; margin-bottom: 24px; }
+  .grid { display: grid; gap: 16px;
+          grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+  .card { background: #111827; border: 1px solid #1f2937;
+          border-radius: 10px; padding: 18px; }
+  .card h2 { font-size: 1rem; color: #60a5fa; margin: 0 0 12px;
+             text-transform: uppercase; letter-spacing: 0.05em; }
+  .metric { display: flex; justify-content: space-between; gap: 12px;
+            padding: 6px 0; border-bottom: 1px solid #1f2937; }
+  .ok { color: #34d399; font-weight: 600; }
+  .warn { color: #fbbf24; font-weight: 600; }
+  .bad { color: #f87171; font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>Lean Factory v2 Pilot</h1>
+<p class="meta" id="meta">Loading telemetry...</p>
+<div class="grid">
+  <section class="card"><h2>DOC - Delivery</h2><div id="doc"></div></section>
+  <section class="card"><h2>SOC - Security</h2><div id="soc"></div></section>
+</div>
+<script>
+// All telemetry values are inserted with textContent only. No markup-string insertion
+// is used, so a hostile telemetry value cannot inject markup.
+function metric(parent, label, value, cls) {
+  const row = document.createElement("div");
+  row.className = "metric";
+  const name = document.createElement("span");
+  name.textContent = label;
+  const val = document.createElement("strong");
+  val.textContent = String(value);
+  if (cls) val.className = cls;
+  row.append(name, val);
+  parent.append(row);
+}
+
+fetch("./telemetry.json?t=" + Date.now())
+  .then((r) => r.json())
+  .then((d) => {
+    document.getElementById("meta").textContent =
+      "Updated: " + d.generated_at_utc + " | Run: " + d.environment;
+    const doc = document.getElementById("doc");
+    metric(doc, "Ready queue", d.doc.ready_queue);
+    metric(doc, "Open PRs", d.doc.open_prs);
+    metric(doc, "Needs human", d.doc.needs_human,
+           d.doc.needs_human > 0 ? "warn" : "ok");
+    const soc = document.getElementById("soc");
+    metric(soc, "Active gates", d.soc.gates_enforced.join(", "));
+    metric(soc, "Prod gate", d.soc.prod_human_approval, "ok");
+  })
+  .catch((err) => {
+    document.getElementById("meta").textContent =
+      "Telemetry unavailable: " + err.message;
+  });
+</script>
+</body>
+</html>
+EOF_DASH_HTML
+
+# Optional GitHub labels: only when explicitly requested AND gh is already
+# authenticated. This script never creates a repository or pushes.
+if [ "${BOOTSTRAP_CREATE_LABELS:-0}" = "1" ] \
+   && command -v gh >/dev/null 2>&1 \
+   && gh auth status >/dev/null 2>&1; then
+  echo "==> Creating GitHub factory labels (explicit opt-in)..."
+  gh label create "ready" --color "0e8a16" --force || true
+  gh label create "in-progress" --color "fbca04" --force || true
+  gh label create "needs-fix" --color "d93f0b" --force || true
+  gh label create "needs-human" --color "b60205" --force || true
+  gh label create "bug" --color "ee0701" --force || true
+  gh label create "policy-approved" --color "5319e7" --force || true
+fi
+
+echo "==> Running Day-1 unit tests..."
+python3 tests/run.py
+echo "==> Bootstrap complete (local only)."
+echo "This script created no repository, pushed nothing, changed no schedule."
