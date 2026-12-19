@@ -49,8 +49,46 @@ Every PHP change must enforce:
 1. Red: write a failing test in tests/ and/or scripts/qa_gate.mjs first.
 2. Green: write the minimal secure implementation.
 3. Spec: add or update specs/SPEC-<issue>.md for new contracts.
-4. Verify: run python3 tests/run.py and the secret scan.
+4. Verify: run bash scripts/local_ci.sh (full CI locally) and secret scan.
 5. PR: include "Closes #<issue>".
+
+## First-build quality (builder, before PR)
+- Before opening a pull request, reproduce FULL CI locally by running
+  `bash scripts/local_ci.sh` and paste its result in the PR body. It runs
+  php -l, composer install, composer run lint (WPCS), tests/run.py
+  (Python tests plus PHPUnit when vendor exists), node --check, and the
+  Playwright qa_gate. Local green on a subset is not evidence; CI must
+  not be the first place a failure is seen. If php/composer/node is
+  missing locally, say so in the PR instead of claiming verification.
+- PHPUnit needs phpunit.xml.dist (shipped by bootstrap) and test files
+  named <ClassName>Test.php; a WordPress-style class-*.php name is not
+  discovered and fails CI with "No tests executed".
+
+## Bypass-class checklist (security / guardrail work)
+Before opening a PR, probe and add a regression test for each class:
+- Scan scope: whole tree, not selected dirs; excluded dirs justified.
+- Extensionless files and odd suffixes (.inc/.phtml/.php5/.ts/.txt),
+  case-insensitive suffixes; no extension whitelist.
+- NUL/binary prefix must not skip a file; strip NULs and scan payload.
+- Symlinked files and directories followed, with a cycle guard.
+- Secret syntax forms: dot, bracket, and spaced-dot secret references,
+  lowercase/mixed case; allowlist must not leak (NAME_EVIL flagged).
+- Naming variants: verb-first, noun-first, plurals, camelCase, and
+  canonical provider shapes (provider noun create calls,
+  e.g. charges / paymentIntents / orders create).
+- Per-pattern assertions: each pattern individually proven, never
+  "at least N of M patterns fire".
+- Prose false positives: documentation sentences about checkout,
+  provisioning, or payments stay clean; scope patterns to call forms.
+
+## Reviewer convergence bar
+- Rounds 1-3: reviewer may block on any genuine bypass or defect.
+- After round 3, the bar is canonical provider shapes plus the listed
+  verb/noun forms in the checklist above, with no regressions, no
+  secrets/PII, and no false-positive breakage. Exotic naming variants
+  and obfuscated/dynamic/encoded calls beyond that bar are documented limits (tripwire, not proof), recorded in the verdict, not blocking.
+- Reviewer must state the bar applied; builder must not weaken a gate
+  to force green.
 
 ## Reviewer contract (fail-closed)
 Audit the diff only after CI is green. Line 1 of the PR comment must be
@@ -87,6 +125,41 @@ untrusted, or issue (non-PR) verdict never counts.
 - Watchdog cadence: every 60 seconds; it reclaims expired agent leases
   and stale heartbeats.
 EOF_AGENTS
+
+cat <<'EOF_PHPUNIT' > phpunit.xml.dist
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:noNamespaceSchemaLocation="https://schema.phpunit.de/11.5/phpunit.xsd"
+	colors="false">
+	<testsuites>
+		<testsuite name="plugins">
+			<directory suffix="Test.php">wp-content/plugins</directory>
+		</testsuite>
+	</testsuites>
+</phpunit>
+EOF_PHPUNIT
+
+cat <<'EOF_LOCALCI' > scripts/local_ci.sh
+#!/usr/bin/env bash
+# Reproduce full CI locally before opening a PR. Fail fast, no credentials.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+fail=0
+need() { command -v "$1" >/dev/null 2>&1 || { echo "MISSING TOOL: $1 (cannot claim full local CI)"; fail=1; }; }
+need php; need composer; need python3; need node
+[ "$fail" = 0 ] || exit 2
+if [ -d wp-content ]; then
+  find wp-content -name '*.php' -print0 | xargs -0 -r -n1 php -l
+  composer install --no-interaction --prefer-dist
+  composer run lint
+fi
+python3 tests/run.py
+node --check scripts/qa_gate.mjs
+for js in $(find wp-content scripts -name '*.js' 2>/dev/null); do node --check "$js"; done
+node scripts/qa_gate.mjs
+echo "LOCAL CI: PASS (php -l, composer install, lint, tests/run.py incl PHPUnit, node --check, qa_gate)"
+EOF_LOCALCI
+chmod +x scripts/local_ci.sh
 
 cat <<'EOF_BACKLOG' > BACKLOG.md
 # Product and Engineering Backlog
