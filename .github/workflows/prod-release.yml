@@ -1,0 +1,53 @@
+name: Prod Deep Security and Release Gate
+"on":
+  pull_request:
+    branches: [release/prod]
+  push:
+    branches: [release/prod]
+  workflow_dispatch:
+permissions:
+  contents: read
+  security-events: write
+jobs:
+  deep-security-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Full-history Gitleaks scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Trivy full scan and CycloneDX SBOM
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          format: cyclonedx
+          output: sbom-prod.json
+          severity: CRITICAL,HIGH,MEDIUM
+          exit-code: "1"
+      - name: Check forbidden debug artifacts
+        run: |
+          if [ -d wp-content ]; then
+            ! grep -RInE 'var_dump\(|WP_DEBUG.{0,4}true' wp-content/
+          fi
+      # No dynamic scan against any real URL from this public repo:
+      # target URLs and findings stay private. Run DAST separately.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prod-security-sbom
+          path: sbom-prod.json
+  deploy-production-placeholder:
+    needs: deep-security-audit
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+    steps:
+      - name: Placeholder only, does not deploy
+        run: |
+          echo "PLACEHOLDER: no deployment is performed by this job."
+          echo "Production is out of scope for this pilot. A real deploy"
+          echo "needs owner approval and a separately reviewed deploy step."

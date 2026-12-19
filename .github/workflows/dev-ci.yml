@@ -1,0 +1,114 @@
+name: Dev CI and Security Gate
+"on":
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+concurrency:
+  group: dev-ci-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  php-wpcs-and-unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          tools: composer, phpcs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Enforce Day-1 TDD
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          CHANGED=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+          if echo "$CHANGED" | grep -q '^wp-content/'; then
+            if ! echo "$CHANGED" | grep -qE '^(tests/|scripts/qa_gate\.mjs)'; then
+              echo "TDD violation: wp-content changed without a test change"
+              exit 1
+            fi
+          fi
+      - name: PHP lint, WPCS, unit tests
+        run: |
+          if [ -d wp-content ]; then
+            find wp-content -name '*.php' -print0 | xargs -0 -r -n1 php -l
+            composer install --no-interaction --prefer-dist
+            composer run lint
+          fi
+          python3 tests/run.py
+  fast-security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Semgrep fast SAST
+        run: |
+          pipx install semgrep
+          semgrep scan --config p/php --config p/javascript \
+            --config p/owasp-top-ten --error .
+      - name: Trivy critical and high scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scanners: vuln,secret,misconfig
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+      - name: Zizmor workflow audit
+        run: |
+          pipx install zizmor
+          zizmor --offline --min-severity medium .github/workflows/
+  playwright-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    container:
+      image: mcr.microsoft.com/playwright:v1.49.0-noble
+    steps:
+      - uses: actions/checkout@v4
+      - name: Playwright smoke gate (mobile and desktop, light and dark)
+        env:
+          STAGING_URL: ${{ secrets.STAGING_URL }}
+        run: |
+          npm install --no-save playwright@1.49.0
+          node scripts/qa_gate.mjs
+  publish-dashboard:
+    needs: [php-wpcs-and-unit, fast-security, playwright-e2e]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build dashboard telemetry
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          python3 scripts/factory/build_dashboard.py --env dev
+          --out docs/dashboard/telemetry.json
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs/dashboard
+      - id: deployment
+        uses: actions/deploy-pages@v4

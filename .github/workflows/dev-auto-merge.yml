@@ -1,0 +1,27 @@
+name: Dev Auto-Merge Gate
+# Runs on default-branch code only; never checks out pull-request head
+# code, so fork pull requests cannot execute privileged code here.
+"on":
+  issue_comment:
+    types: [created, edited]
+  check_suite:
+    types: [completed]
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  evaluate-merge:
+    if: >-
+      github.event_name == 'check_suite' ||
+      github.event.issue.pull_request != null
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify CI green and fail-closed reviewer verdict
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/factory/auto_merge_gate.py
