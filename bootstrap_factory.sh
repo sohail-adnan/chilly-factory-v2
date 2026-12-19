@@ -234,12 +234,11 @@ jobs:
           semgrep scan --config p/php --config p/javascript \
             --config p/owasp-top-ten --error .
       - name: Trivy critical and high scan
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          scan-type: fs
-          scanners: vuln,secret,misconfig
-          severity: CRITICAL,HIGH
-          exit-code: "1"
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work \
+            ghcr.io/aquasecurity/trivy:0.58.2 fs \
+            --scanners vuln,secret,misconfig \
+            --severity CRITICAL,HIGH --exit-code 1 .
       - name: Zizmor workflow audit
         run: |
           pipx install zizmor
@@ -341,13 +340,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Trivy full scan and CycloneDX SBOM
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          scan-type: fs
-          format: cyclonedx
-          output: sbom-prod.json
-          severity: CRITICAL,HIGH,MEDIUM
-          exit-code: "1"
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work \
+            ghcr.io/aquasecurity/trivy:0.58.2 fs \
+            --format cyclonedx --output sbom-prod.json \
+            --severity CRITICAL,HIGH,MEDIUM --exit-code 1 .
       - name: Check forbidden debug artifacts
         run: |
           if [ -d wp-content ]; then
