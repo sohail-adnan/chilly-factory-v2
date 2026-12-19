@@ -3,6 +3,9 @@
 	xsi:noNamespaceSchemaLocation="https://schema.phpunit.de/11.5/phpunit.xsd"
 	colors="false">
 	<testsuites>
+		<testsuite name="example-search">
+			<directory suffix="Test.php">wp-content/plugins/example-search/tests</directory>
+		</testsuite>
 		<testsuite name="example-settings">
 			<directory suffix="Test.php">wp-content/plugins/example-settings/tests</directory>
 		</testsuite>
