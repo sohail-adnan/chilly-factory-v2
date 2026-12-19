@@ -31,14 +31,14 @@ FORBIDDEN = [
     # checkout/provisioning/payments in docs is not flagged. Covers
     # noun-first (checkout_create, charges.create), verb-first
     # (createCharge, submit_order), and bare provision()/checkout().
-    (r"\b(?:(?:charges?|payments?|provisions?|orders?|checkouts?)"
-     r"[_.-]?(?:create|submit|execute|process|complete)"
-     r"|(?:create|submit|execute|process|complete)[_-]?"
-     r"(?:charges?|payments?|provisions?|orders?|checkouts?)"
-     r"|provision|checkout)\s*\(",
+    (r"\b(?:(?:charges?|payments?|payment[_-]?intents?|provisions?"
+     r"|orders?|checkouts?)[_.-]?(?:create|submit|execute|process|complete)"
+     r"|(?:create|submit|execute|process|complete|charge|capture)[_-]?"
+     r"(?:charges?|payments?|customers?|provisions?|orders?|checkouts?)"
+     r"|(?:provision[_-]?esim|esim[_-]?provision)|provision|checkout)\s*\(",
      "live charge/provision call"),
     (r"\b(stripe|paypal|nowpayments)\b[^\n]{0,60}?"
-     r"(?:\b|(?<=[a-z]))(charges?|payments?|orders?|checkouts?)\b",
+     r"(?:\b|(?<=[a-z]))(charges?|payments?|payment[_-]?intents?|orders?|checkouts?)\b",
      "payment provider call"),
     (r"https?://[^\s\"']+/(charges?|payments?|provisions?|orders?"
      r"|checkouts?)\b",
@@ -143,6 +143,12 @@ class CheckoutGuardrailTest(unittest.TestCase):
             "submitOrder(x)": "live charge/provision call",
             "checkout(x)": "live charge/provision call",
             "paypal.orders.create(x)": "payment provider call",
+            "paymentIntents.create(x)": "live charge/provision call",
+            "paymentIntent.create(x)": "live charge/provision call",
+            "provision_esim(x)": "live charge/provision call",
+            "esim_provision(x)": "live charge/provision call",
+            "chargeCustomer(x)": "live charge/provision call",
+            "capturePayment(x)": "live charge/provision call",
         }
         for snippet, why in variants.items():
             with self.subTest(snippet=snippet):
@@ -152,7 +158,9 @@ class CheckoutGuardrailTest(unittest.TestCase):
         # Call-like scoping: legitimate docs prose must stay clean.
         for snippet in ("Checkout and provisioning stay in DRY_RUN.",
                         "No real orders, no real charges.",
-                        "Provisioning and payments: DRY_RUN only."):
+                        "Provisioning and payments: DRY_RUN only.",
+                        "Payment intents and eSIM provisioning are dry-run.",
+                        "Capture payment and charge customer steps are off."):
             with self.subTest(snippet=snippet):
                 self.assertEqual(find_violations(snippet), [])
 
