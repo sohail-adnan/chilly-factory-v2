@@ -38,7 +38,7 @@ class ContractTest(unittest.TestCase):
     def test_missing_test_file_fails(self):
         self.assertTrue(self.check(HIGH.replace("tests/test_check_contract.py", "tests/nope.py")))
     def test_low_risk_short_contract(self):
-        low = HIGH.replace("Risk: high", "Risk: low").replace("live charge","bad output")
+        low = HIGH.replace("Risk: high", "Risk: low").replace("live charge","bad output").replace("secret-scan","reviewer")
         for line in ("- invariants-1: no secrets\n", "- failure-1: fail closed; rollback: revert PR\n"):
             low = low.replace(line, "")
         self.assertEqual(self.check(low), [])
