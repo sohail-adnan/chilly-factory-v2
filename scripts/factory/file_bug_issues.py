@@ -30,7 +30,7 @@ def finding_title(finding):
     check_id = finding.get("check_id", "semgrep-rule")
     path = finding.get("path", "unknown")
     line = finding.get("start", {}).get("line", 0)
-    sig = hashlib.sha1(f"{check_id}:{path}:{line}".encode()).hexdigest()[:8]
+    sig = hashlib.sha256(f"{check_id}:{path}:{line}".encode()).hexdigest()[:8]
     return f"{TITLE_PREFIX}{sig}] {check_id} in {path}:{line}"
 
 
