@@ -6,7 +6,7 @@
 set -euo pipefail
 
 echo "==> Bootstrapping lean factory v2 pilot..."
-mkdir -p .github/workflows scripts/factory tests specs docs/dashboard runtime
+mkdir -p .github/workflows scripts/factory scripts/templates/plugin tests specs docs/dashboard runtime
 
 cat <<'EOF_AGENTS' > AGENTS.md
 # Lean Factory v2 Knowledge Base (isolated pilot)
@@ -209,6 +209,7 @@ if [ -d wp-content ]; then
   composer run lint
   ran="$ran php-lint composer-install wpcs-lint"
 fi
+python3 scripts/factory/check_plugin_contract.py
 python3 tests/run.py
 for s in specs/SPEC-*.md; do grep -q "^Risk:" "$s" || continue; if git cat-file -e "main:$s" 2>/dev/null; then git show "main:$s" > /tmp/base-spec.md; python3 scripts/factory/check_contract.py "$s" --base /tmp/base-spec.md ${POLICY_APPROVED:+--policy-approved}; else python3 scripts/factory/check_contract.py "$s"; fi; done
 [ -x vendor/bin/phpunit ] && ran="$ran phpunit" || echo "NOTE: PHPUnit not run (vendor/bin/phpunit absent)"
@@ -378,6 +379,7 @@ jobs:
             composer install --no-interaction --prefer-dist
             composer run lint
           fi
+          python3 scripts/factory/check_plugin_contract.py
           python3 tests/run.py
   fast-security:
     runs-on: ubuntu-latest
@@ -1962,6 +1964,215 @@ try {
   await browser.close();
 }
 EOF_STAGING_SMOKE
+
+cat <<'EOF_SCAFFOLD' > scripts/scaffold_plugin.sh
+#!/usr/bin/env bash
+# Scaffold a plugin contract-first: spec + failing test + secure
+# WPCS boilerplate. Usage: scaffold_plugin.sh <slug> <issue-number>
+# Refuses invalid slugs (path traversal) and overwriting anything.
+set -euo pipefail
+slug="${1:-}"; issue="${2:-}"
+[[ "$slug" =~ ^[a-z][a-z0-9-]*[a-z0-9]$|^[a-z]$ ]] || {
+  echo "ERROR: slug must be lowercase letters, digits, hyphens" >&2; exit 1; }
+[[ "$issue" =~ ^[0-9]+$ ]] || { echo "ERROR: issue must be numeric" >&2; exit 1; }
+root="$(pwd)"; tpl="$root/scripts/templates/plugin"
+prefix="${slug//-/_}"
+title="$(echo "$slug" | sed 's/-/ /g' | awk '{for(i=1;i<=NF;i++)$i=toupper(substr($i,1,1))substr($i,2)}1')"
+plugin_dir="$root/wp-content/plugins/$slug"
+spec="$root/specs/SPEC-$issue.md"; test="$root/tests/test_$prefix.py"
+for p in "$plugin_dir" "$spec" "$test"; do
+  [ ! -e "$p" ] || { echo "ERROR: refusing to overwrite $p" >&2; exit 1; }
+done
+render() { sed -e "s/__SLUG__/$slug/g" -e "s/__PREFIX__/$prefix/g" \
+  -e "s/__TITLE__/$title/g" -e "s/__ISSUE__/$issue/g" "$1" > "$2"; }
+mkdir -p "$plugin_dir" "$root/specs" "$root/tests"
+# 1) Contract spec, 2) failing test (fails until plugin exists),
+# 3) secure boilerplate that makes it pass.
+render "$tpl/spec.md.tmpl" "$spec"
+render "$tpl/test_plugin.py.tmpl" "$test"
+render "$tpl/plugin.php.tmpl" "$plugin_dir/$slug.php"
+echo "Scaffolded $slug: $spec, $test, $plugin_dir/$slug.php"
+echo "Next: tighten the contract clauses, run the test, then local_ci."
+EOF_SCAFFOLD
+
+cat <<'EOF_PLUGIN_GATE' > scripts/factory/check_plugin_contract.py
+#!/usr/bin/env python3
+"""Gate: every plugin PHP needs a matching spec and a matching test.
+
+A plugin is wp-content/plugins/<slug>/ with top-level PHP. Its spec is
+any specs/SPEC-*.md naming the slug (or slug with spaces); its test is
+any tests/test_*.py naming the slug/prefix, or a plugin tests/*.php.
+Fail closed: missing spec or test is an error, never a warning.
+"""
+import pathlib
+import sys
+
+
+def _read(paths):
+    return "\n".join(p.read_text(errors="ignore") for p in paths)
+
+
+def check_tree(root):
+    root = pathlib.Path(root)
+    plugins = root / "wp-content" / "plugins"
+    if not plugins.is_dir():
+        return []
+    specs = _read(sorted((root / "specs").glob("SPEC-*.md"))).lower() \
+        if (root / "specs").is_dir() else ""
+    tests = _read(sorted((root / "tests").glob("test_*.py"))) \
+        if (root / "tests").is_dir() else ""
+    errors = []
+    for plugin in sorted(p for p in plugins.iterdir() if p.is_dir()):
+        if not list(plugin.glob("*.php")):
+            continue
+        slug = plugin.name
+        if slug not in specs and slug.replace("-", " ") not in specs:
+            errors.append(f"{slug}: plugin PHP without spec "
+                          f"(add specs/SPEC-<issue>.md naming {slug})")
+        has_php_test = (plugin / "tests").is_dir() and \
+            bool(list((plugin / "tests").glob("*.php")))
+        if slug not in tests and slug.replace("-", "_") not in tests \
+                and not has_php_test:
+            errors.append(f"{slug}: plugin PHP without test "
+                          f"(add tests/test_{slug.replace('-', '_')}.py)")
+    return errors
+
+
+def main():
+    errors = check_tree(pathlib.Path(sys.argv[1] if len(sys.argv) > 1
+                                     else "."))
+    for e in errors:
+        print(f"PLUGIN CONTRACT FAIL: {e}")
+    print("PLUGIN CONTRACT: PASS" if not errors
+          else f"PLUGIN CONTRACT: FAIL ({len(errors)})")
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+EOF_PLUGIN_GATE
+
+cat <<'EOF_TPL_PHP' > scripts/templates/plugin/plugin.php.tmpl
+<?php
+/**
+ * Plugin Name: __TITLE__
+ * Description: Scaffolded plugin (SPEC-__ISSUE__). Tighten before use.
+ * Version: 0.1.0
+ * Text Domain: __SLUG__
+ *
+ * @package __PREFIX__
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Register the settings page. Capability gates viewing and saving.
+ */
+function __PREFIX___add_page() {
+	add_options_page(
+		esc_html__( '__TITLE__', '__SLUG__' ),
+		esc_html__( '__TITLE__', '__SLUG__' ),
+		'manage_options',
+		'__SLUG__',
+		'__PREFIX___render_page'
+	);
+}
+add_action( 'admin_menu', '__PREFIX___add_page' );
+
+/**
+ * Handle the form. Capability and nonce verified before any write.
+ */
+function __PREFIX___handle_save() {
+	if ( ! isset( $_POST['__PREFIX___nonce'] ) ) {
+		return;
+	}
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( esc_html__( 'Unauthorized.', '__SLUG__' ) );
+	}
+	$nonce = sanitize_text_field( wp_unslash( $_POST['__PREFIX___nonce'] ) );
+	if ( ! wp_verify_nonce( $nonce, '__PREFIX___save' ) ) {
+		wp_die( esc_html__( 'Invalid nonce.', '__SLUG__' ) );
+	}
+	$label = isset( $_POST['__PREFIX___label'] )
+		? sanitize_text_field( wp_unslash( $_POST['__PREFIX___label'] ) )
+		: '';
+	update_option( '__PREFIX___label', $label );
+}
+add_action( 'admin_init', '__PREFIX___handle_save' );
+
+/**
+ * Render the screen. Capability checked before any output; escaped.
+ */
+function __PREFIX___render_page() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( esc_html__( 'Unauthorized.', '__SLUG__' ) );
+	}
+	$label = (string) get_option( '__PREFIX___label', '' );
+	?>
+	<div class="wrap">
+		<h1><?php echo esc_html__( '__TITLE__', '__SLUG__' ); ?></h1>
+		<form method="post" action="">
+			<?php wp_nonce_field( '__PREFIX___save', '__PREFIX___nonce' ); ?>
+			<input type="text" name="__PREFIX___label"
+				value="<?php echo esc_attr( $label ); ?>" />
+			<p><?php echo esc_html( $label ); ?></p>
+			<?php submit_button( esc_html__( 'Save', '__SLUG__' ) ); ?>
+		</form>
+	</div>
+	<?php
+}
+EOF_TPL_PHP
+
+cat <<'EOF_TPL_SPEC' > scripts/templates/plugin/spec.md.tmpl
+# SPEC-__ISSUE__ __TITLE__ (__SLUG__)
+Risk: high
+## Contract
+- requires-1: Administrator with manage_options opens the __SLUG__ settings screen
+- ensures-1: Save verifies nonce and capability before writing the label option, and output is escaped
+- invariants-1: No state change without wp_verify_nonce and current_user_can
+- forbidden-1: No unauthenticated writes, no unescaped output, no secrets in code or logs
+- failure-1: Invalid nonce or capability dies without writing; rollback: deactivate and delete the __SLUG__ plugin
+## Evidence
+| Clause | Evidence |
+|---|---|
+| requires-1 | test:tests/test___PREFIX__.py::test_plugin_has_security_boilerplate |
+| ensures-1 | test:tests/test___PREFIX__.py::test_plugin_has_security_boilerplate |
+| invariants-1 | probe:reviewer-contract-correctness |
+| forbidden-1 | ci:fast-security |
+| failure-1 | probe:reviewer-exact-head |
+## Metrics
+rework_rounds: unknown
+escaped_defects: unknown
+lead_time: unknown
+tokens: unknown
+EOF_TPL_SPEC
+
+cat <<'EOF_TPL_TEST' > scripts/templates/plugin/test_plugin.py.tmpl
+"""Failing-first test for __SLUG__ (SPEC-__ISSUE__).
+
+Written before the plugin: it fails while the plugin file is absent
+or lacks nonce, capability, or escaping boilerplate.
+"""
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN = ROOT / "wp-content/plugins/__SLUG__/__SLUG__.php"
+
+
+class TestPlugin(unittest.TestCase):
+    def test_plugin_has_security_boilerplate(self):
+        text = PLUGIN.read_text()
+        for token in ("wp_verify_nonce", "current_user_can",
+                      "esc_html", "esc_attr", "ABSPATH"):
+            self.assertIn(token, text)
+
+
+if __name__ == "__main__":
+    unittest.main()
+EOF_TPL_TEST
 
 # Optional GitHub labels: only when explicitly requested AND gh is already
 # authenticated. This script never creates a repository or pushes.
