@@ -44,14 +44,14 @@ cat <<'EOF_AGENTS' > AGENTS.md
 ### Never
 - Browser except last, for login, visual, or human steps only.
   (Browser is last.)
-- Deploy except staging allowed ONLY test2.blackbyte.net (Sohail,
+- Deploy except: Staging allowed ONLY test2.blackbyte.net (Sohail,
   2026-12-20): never live, chilly.red, test.blackbyte.net, or tandav.
   Done = merged plus deployed plus smoke passed; a skipped deploy is not Done
   and stays documented as unproven.
 - Secrets, PII, internal hostnames, or findings in this public repo,
   code, issues, logs, or workflows. Report via SECURITY.md.
-- Provisioning/payments live: DRY_RUN only, no real orders, no real
-  charges, no production credentials. End users never wp-admin or
+- Provisioning and payments stay in DRY_RUN mode: no real orders,
+  no real charges, no production credentials. End users never wp-admin or
   provider access (owner + coordinator only).
 - pull_request_target with untrusted checkout; weaken a gate for green.
 
