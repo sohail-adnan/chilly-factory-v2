@@ -29,10 +29,24 @@ class TestDispatcher(unittest.TestCase):
         self.assertEqual(CAPS, {"active": 9, "build": 3, "validation": 3,
                                 "ready_queue": 6, "design": 2, "staging": 2})
 
-    def test_quota_halt_below_500(self):
+    def test_quota_boundary_499_halts(self):
         plan = build_plan(data(ready=[issue(1)], remaining=499))
         self.assertEqual(plan["action"], "halt_quota_low")
+        self.assertEqual(plan["quota_remaining"], 499)
         self.assertEqual(plan["spawns"], [])
+
+    def test_quota_boundary_500_spawns(self):
+        # Guard halts *below* 500 (AGENTS.md), so exactly 500 proceeds.
+        plan = build_plan(data(ready=[issue(1)], remaining=500))
+        self.assertEqual(plan["action"], "spawn")
+        self.assertEqual(plan["quota_remaining"], 500)
+        self.assertEqual([s["issue"] for s in plan["spawns"]], [1])
+
+    def test_quota_boundary_501_spawns(self):
+        plan = build_plan(data(ready=[issue(1)], remaining=501))
+        self.assertEqual(plan["action"], "spawn")
+        self.assertEqual(plan["quota_remaining"], 501)
+        self.assertEqual([s["issue"] for s in plan["spawns"]], [1])
 
     def test_build_cap_and_overlap_guard(self):
         ready = [issue(1, "wp-content/plugins/a"),
