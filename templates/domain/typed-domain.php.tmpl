@@ -1,0 +1,38 @@
+<?php
+/**
+ * Typed domain starter for __SLUG__ (SPEC-__ISSUE__).
+ * Strict types, readonly value object, no WordPress globals here:
+ * domain rules stay pure and unit-testable without a WP bootstrap.
+ *
+ * @package __PREFIX__
+ */
+
+declare(strict_types=1);
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Immutable label value object with a single invariant.
+ */
+final class __PREFIX___Label {
+	/**
+	 * Validated label text.
+	 *
+	 * @var string
+	 */
+	public readonly string $value;
+
+	/**
+	 * @param string $value Raw label; trimmed, length-capped.
+	 * @throws InvalidArgumentException When empty after trimming.
+	 */
+	public function __construct( string $value ) {
+		$value = trim( $value );
+		if ( '' === $value ) {
+			throw new InvalidArgumentException( 'Label must not be empty.' );
+		}
+		$this->value = substr( $value, 0, 200 );
+	}
+}

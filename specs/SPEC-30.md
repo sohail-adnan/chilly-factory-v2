@@ -12,9 +12,9 @@ Risk: high
 |---|---|
 | requires-1 | test:tests/test_constitution.py::test_agents_constitution_shape |
 | ensures-1 | test:tests/test_constitution.py::test_agents_constitution_shape |
-| ensures-2 | test:tests/test_constitution.py::test_agents_constitution_shape |
+| ensures-2 | test:tests/test_constitution.py::test_new_slice_refuses_without_contract |
 | invariants-1 | ci:php-wpcs-and-unit |
-| forbidden-1 | test:tests/test_constitution.py::test_agents_constitution_shape |
+| forbidden-1 | test:tests/test_constitution.py::test_ambiguity_marker_in_templates |
 | failure-1 | probe:reviewer-exact-head |
 ## Metrics
 rework_rounds: unknown

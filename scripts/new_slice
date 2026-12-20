@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# new_slice <slug> <issue>: contract + red test + scaffold, in order.
+# Refuses code without contract: existing plugin/spec/test aborts.
+# Proves RED (test fails before plugin exists), then GREEN.
+set -euo pipefail
+slug="${1:-}"; issue="${2:-}"
+[[ "$slug" =~ ^[a-z][a-z0-9-]*[a-z0-9]$|^[a-z]$ ]] || {
+  echo "ERROR: invalid slug" >&2; exit 1; }
+[[ "$issue" =~ ^[0-9]+$ ]] || { echo "ERROR: issue numeric" >&2; exit 1; }
+root="$(pwd)"; prefix="${slug//-/_}"
+title="$(echo "$slug" | sed 's/-/ /g' | awk '{for(i=1;i<=NF;i++)$i=toupper(substr($i,1,1))substr($i,2)}1')"
+plugin_dir="$root/wp-content/plugins/$slug"
+spec="$root/specs/SPEC-$issue.md"; test="$root/tests/test_$prefix.py"
+for p in "$plugin_dir" "$spec" "$test"; do
+  [ ! -e "$p" ] || { echo "ERROR: refusing, exists: $p" >&2; exit 1; }
+done
+render() { sed -e "s/__SLUG__/$slug/g" -e "s/__PREFIX__/$prefix/g" \
+  -e "s/__TITLE__/$title/g" -e "s/__ISSUE__/$issue/g" "$1" > "$2"; }
+mkdir -p "$root/specs" "$root/tests"
+render "$root/templates/contract/spec.md.tmpl" "$spec"
+render "$root/templates/test/test_plugin.py.tmpl" "$test"
+echo "Contract: $spec  Test: $test"
+if python3 -m unittest "tests.test_$prefix" >/dev/null 2>&1; then
+  echo "ERROR: test passed before code exists; not a red test" >&2
+  exit 1
+fi
+echo "RED confirmed: test fails before plugin exists"
+mkdir -p "$plugin_dir"
+render "$root/templates/plugin/plugin.php.tmpl" "$plugin_dir/$slug.php"
+python3 -m unittest "tests.test_$prefix" >/dev/null
+echo "GREEN: scaffold passes its test: $plugin_dir/$slug.php"
+echo "Next: resolve [NEEDS CLARIFICATION] in $spec, run local_ci."
+# Traceability: issue -> spec -> PR -> deploy -> smoke.
