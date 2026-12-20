@@ -16,12 +16,12 @@ class Blueprint(unittest.TestCase):
         a = "diff --git a/x b/x\nindex 111..222\n@@ -1,3 +1,3 @@\n-old\n+new\n ctx\n"
         b = "diff --git a/x b/x\nindex 999..888\n@@ -40,3 +40,3 @@\n-old\n+new\n ctx\n"
         self.assertEqual(patch_hash(a), patch_hash(b))
-        self.assertTrue(approval_valid(patch_hash(a), b))
-        self.assertFalse(approval_valid(patch_hash(a), b.replace("new", "evil")))
+        self.assertTrue(approval_valid(patch_hash(a), b, "a"*40, "a"*40))
+        self.assertFalse(approval_valid(patch_hash(a), b.replace("new", "evil"), "a"*40, "a"*40))
         mode = b + "old mode 100644\nnew mode 100755\n"
-        self.assertFalse(approval_valid(patch_hash(a), mode))
+        self.assertFalse(approval_valid(patch_hash(a), mode, "a"*40, "a"*40))
         ren = b.replace("diff --git a/x b/x", "diff --git a/x b/y\nrename from x\nrename to y")
-        self.assertFalse(approval_valid(patch_hash(a), ren))
+        self.assertFalse(approval_valid(patch_hash(a), ren, "a"*40, "a"*40))
     def test_sabotage_all_classes(self):
         cases = {
           "assertion-deleted-or-skipped": ("-self.assertEqual(1,1)\n", []),
@@ -61,10 +61,10 @@ class Blueprint(unittest.TestCase):
     def test_patch_binary_and_head_binding(self):
         a="diff --git a/x.bin b/x.bin\nindex 111..222 100644\nBinary files a/x.bin and b/x.bin differ\n"
         b=a.replace("111..222","111..333")
-        self.assertFalse(approval_valid(patch_hash(a),b))
+        self.assertFalse(approval_valid(patch_hash(a),b,"a"*40,"a"*40))
         c="diff --git a/x.bin b/x.bin\nnew file mode 100644\nindex 000..222\nGIT binary patch\nliteral 3\nKcmZQzU|?*l00001\n"
         d=c.replace("KcmZQzU|?*l00001","KcmZQzU|?*l99999")
-        self.assertFalse(approval_valid(patch_hash(c),d))
+        self.assertFalse(approval_valid(patch_hash(c),d,"a"*40,"a"*40))
         txt="diff --git a/x b/x\n@@ -1 +1 @@\n-a\n+b\n"
         h=patch_hash(txt)
         self.assertTrue(approval_valid(h,txt,"a"*40,"a"*40))
@@ -102,6 +102,17 @@ class Blueprint(unittest.TestCase):
         self.assertIn("forbidden-path-no-policy",
                       detect("+x\n",["bootstrap_"+"factory.sh"]))
         self.assertEqual(detect("+the password field is required\n",["docs/x.md"]),[])
+
+    def test_pr56_fail_revision_forms(self):
+        s="abcd"+"efgh12345678"; k="api_"+"key"; pw="pass"+"word"
+        for d in (f"+{k}: {s}",f"+{pw}: {s}",f"+'"+pw+f"' => '{s}'",
+                  "+"+"private_"+"key = '"+s+"'"):
+            self.assertIn("secret-shaped-string",detect(d+"\n"),d)
+        txt="diff --git a/x b/x\n@@ -1 +1 @@\n-a\n+b\n"
+        self.assertFalse(approval_valid(patch_hash(txt),txt))
+        for diff in ("+create_"+"order($a);","+"+"wc_create_"+"order();",
+                     "+$s->create"+"Order($a);"):
+            self.assertEqual(route(["a.php"],diff)[0],"high",diff)
 
 if __name__ == "__main__":
     unittest.main()

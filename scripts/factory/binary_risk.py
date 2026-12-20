@@ -19,7 +19,7 @@ HIGH_PATTERNS = [r"add_(action|filter)\s*\(", r"register_rest_route",
                  r"payment|checkout|wallet|provisioning|credential|secret"
                  r"|supplier|pricing|provider",
                  r"->\s*(charges|orders)\s*->\s*create\s*\(",
-                 r"\bprovision\w*\s*\(", r"->\s*create_order\s*\(",
+                 r"\bprovision\w*\s*\(", r"create_?order\s*\(",
                  r"calculat\w*price|price\w*calculat",
                  r"\beval\s*\(", r"->\s*query\s*\(|mysqli_query\s*\(",
                  r"new\s+PDO\s*\("]

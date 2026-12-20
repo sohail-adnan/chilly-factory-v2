@@ -2,8 +2,8 @@
 """Patch-bound approval beside exact-head verdict.
 
 Approval binds normalized patch hash + exact head. Rebase with
-identical patch keeps approval only when head binding is checked
-by caller passing both heads; changed patch (including binary
+identical patch keeps approval exact head is mandatory,
+omitted or mismatched head fails closed; changed patch (including binary
 content, mode, rename) invalidates it. Normalization drops text
 index lines, hunk offsets and context counts so a pure rebase
 hashes identically; binary sections keep index blob ids and
@@ -46,9 +46,8 @@ def patch_hash(diff: str) -> str:
 
 def approval_valid(approved_hash, current_diff,
                    approved_head=None, current_head=None):
-    if approved_head is not None or current_head is not None:
-        if not approved_head or approved_head != current_head:
-            return False
+    if not approved_head or approved_head != current_head:
+        return False
     return bool(approved_hash) and approved_hash == patch_hash(current_diff)
 
 if __name__ == "__main__":
