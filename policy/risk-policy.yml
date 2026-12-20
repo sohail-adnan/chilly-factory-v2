@@ -24,3 +24,5 @@ routes:
   yellow: medium one adversarial reviewer from pool
   red: high security reviewer plus Sohail policy approval
 unknown_signal: blocks auto-approve
+
+# Backtest 2026-12-20: 12 PRs, 8 red 1 yellow 3 green, capture 2/2 known rework.
