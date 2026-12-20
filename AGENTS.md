@@ -157,4 +157,10 @@ untrusted, or issue (non-PR) verdict never counts.
   owner's GitHub notification mailbox as a wake-up hint only, always
   verified against the GitHub API, which remains the source of truth.
 - Watchdog cadence: every 60 seconds; it reclaims expired agent leases
-  and stale heartbeats.
+  and stale heartbeats. Every spawn requires ack within 60 seconds and
+  heartbeat within 180 seconds; missing ack or stale heartbeat is
+  reclaimed and respawned. Caps include design and staging; the
+  dispatcher lists ready refill beyond spawned builders. Latest
+  exact-head verdict drives action (PASS none, FAIL builder fix).
+  Dispatcher and watchdog reporting is exception-only: silent when
+  unchanged, halts and reclaims always report.
