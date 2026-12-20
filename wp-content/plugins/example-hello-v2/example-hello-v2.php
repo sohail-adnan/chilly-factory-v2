@@ -1,0 +1,71 @@
+<?php
+/**
+ * Plugin Name: Example Hello V2
+ * Description: Factory V2 deploy, smoke and stateful rollback proof. Downgrade-on-load schema migration.
+ * Version: 1.1.0
+ * Text Domain: example-hello-v2
+ *
+ * @package example_hello_v2
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+define( 'EXAMPLE_HELLO_V2_SCHEMA_VERSION', 1 );
+
+/**
+ * Migrate stored schema to the code schema, forward or reverse.
+ * Idempotent: running on every load changes state only when versions differ.
+ */
+function example_hello_v2_migrate() {
+	$stored = (int) get_option( 'example_hello_v2_schema_version', 0 );
+	$code   = EXAMPLE_HELLO_V2_SCHEMA_VERSION;
+	if ( $stored === $code ) {
+		return;
+	}
+	if ( $stored < $code ) {
+		if ( $code >= 2 ) {
+			update_option( 'example_hello_v2_marker', '1' );
+		}
+	} elseif ( $code < 2 ) {
+		delete_option( 'example_hello_v2_marker' );
+	}
+	update_option( 'example_hello_v2_schema_version', $code );
+}
+add_action( 'plugins_loaded', 'example_hello_v2_migrate' );
+
+/**
+ * Marker markup with code, stored schema and marker state for smoke.
+ *
+ * @return string Escaped marker HTML.
+ */
+function example_hello_v2_marker() {
+	$stored = (int) get_option( 'example_hello_v2_schema_version', 0 );
+	$marker = get_option( 'example_hello_v2_marker', '' ) ? 'present' : 'absent';
+	return '<p class="v2-hello" data-v2-hello="1"'
+		. ' data-code-version="' . esc_attr( (string) EXAMPLE_HELLO_V2_SCHEMA_VERSION ) . '"'
+		. ' data-stored-version="' . esc_attr( (string) $stored ) . '"'
+		. ' data-marker="' . esc_attr( $marker ) . '">'
+		. esc_html__( 'Hello from Factory V2 (example-hello-v2)', 'example-hello-v2' )
+		. '</p>';
+}
+add_shortcode( 'v2_hello', 'example_hello_v2_marker' );
+
+/**
+ * Print the marker in the footer so homepage smoke can read schema state.
+ */
+function example_hello_v2_footer() {
+	echo wp_kses_post( example_hello_v2_marker() );
+}
+add_action( 'wp_footer', 'example_hello_v2_footer' );
+
+/**
+ * Send the hello header.
+ */
+function example_hello_v2_header() {
+	if ( ! headers_sent() ) {
+		header( 'X-V2-Hello: example-hello-v2/1.1.0' );
+	}
+}
+add_action( 'send_headers', 'example_hello_v2_header' );

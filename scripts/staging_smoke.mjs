@@ -45,6 +45,18 @@ try {
     if (!/hello/i.test(text)) {
       throw new Error(`Smoke ${view.name}: hello marker missing`);
     }
+    const schema = await page.evaluate(() => {
+      const el = document.querySelector("[data-v2-hello]");
+      return el ? { code: el.dataset.codeVersion, stored: el.dataset.storedVersion, marker: el.dataset.marker } : null;
+    });
+    if (!schema || !schema.code || schema.code !== schema.stored) {
+      throw new Error(`Smoke ${view.name}: schema mismatch/unknown ${JSON.stringify(schema)}`);
+    }
+    const wantMarker = Number(schema.code) >= 2 ? "present" : "absent";
+    if (schema.marker !== wantMarker) {
+      throw new Error(`Smoke ${view.name}: marker ${schema.marker} want ${wantMarker}`);
+    }
+    console.log(`Schema smoke: code=${schema.code} stored=${schema.stored} marker=${schema.marker}`);
     await page.screenshot({ path: `test-results/staging-${view.name}.png` });
     await context.close();
     console.log(`Staging smoke passed: ${view.name}`);
