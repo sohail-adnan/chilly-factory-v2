@@ -1,14 +1,25 @@
 # Lean Factory v2 Knowledge Base (isolated pilot)
 
 ## Binding rules
-- This is an isolated pilot. It must not deploy to, sync with, or change
-  any production or staging system. Production is out of scope.
+- This is an isolated pilot. Staging allowed ONLY test2.blackbyte.net
+  (Sohail, 2026-12-20). Never deploy to, sync with,
+  or change live, chilly.red, test.blackbyte.net, or tandav systems.
+  Production is out of scope. Done for staging-affecting work means
+  merged plus deployed plus smoke passed on test2; a skipped deploy is not Done
+  (secrets absent) and stays documented as unproven.
 - Provisioning and payments stay in DRY_RUN mode. No real orders, no
   real charges, and no production credentials anywhere in this repo.
 - This repository is public. Never commit secrets, personal data,
   internal hostnames or URLs, provider credentials, or security
   findings. Report security issues privately (see SECURITY.md).
-- Tool priority: CLI first, MCP second, browser last (login, visual, human).
+- Tool discipline (Sohail, 2026-12-20): ALL tool calls CLI first.
+  MCP requires Sohail or coordinator recorded approval before use.
+  If no CLI exists, build a CLI wrapper for the API (commit it under
+  scripts/cli/, no secrets) rather than falling back to MCP or browser.
+  Browser is last, for login, visual, or human steps only. This applies
+  to DirectAdmin, Cloudflare, GitHub, and WordPress. Existing CLIs:
+  custom GitHub CLI (github_actions.py / gh2.py), /opt/hatch/bin/cloudflare,
+  /opt/hatch/bin/github, Playwright CLI for QA.
 - Playwright CLI is the default QA tool. No Done claim without mobile and
   desktop, light and dark, hard-refreshed Playwright evidence.
 - No secrets or customer PII in code, issues, logs, or workflow files.
