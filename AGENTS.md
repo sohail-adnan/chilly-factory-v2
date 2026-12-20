@@ -81,8 +81,17 @@ Before opening a PR, probe and add a regression test for each class:
   to force green.
 
 ## Contract-proof (every issue and PR)
-Lean contract, Rattle principle only (not Rattle itself). The issue
-declares risk and paths; specs/SPEC-<issue>.md carries the contract:
+Lean contract, adapted from the Rattle Handbook contracts guide
+(https://rattlehandbook.com/guides/contracts) - principle only, not
+Rattle itself and not formal proof. In Rattle, requires is what every
+verified caller must prove (nothing checks it at run time), ensures
+holds if the function returns, invariants are ghost/model facts kept
+true, and contracts become proof goals: the build fails unless every
+goal is proved. Our adaptation: clauses become evidence goals and the
+PR blocks unless each is proved by its mapped evidence. Forbidden and
+failure/rollback are factory additions, analogous to Rattle's
+never_panics/total attributes, not Rattle syntax. The issue declares
+risk and paths; specs/SPEC-<issue>.md carries the contract:
 - High risk (payment, login, supplier, security, auth, secrets,
   checkout, protected paths): full contract - requires, ensures,
   invariants, forbidden, failure with rollback.
