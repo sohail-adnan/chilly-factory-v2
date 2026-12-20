@@ -32,10 +32,57 @@ class TestFrontendContract(unittest.TestCase):
             self.assertIn(token + ":", css, token)
         for state in STATES:
             self.assertIn(state, css, state)
-        # Dark block redefines core colours, not just a class name.
-        dark = css.split("prefers-color-scheme: dark", 1)[1]
-        for token in ("--v2-color-bg:", "--v2-color-text:"):
-            self.assertIn(token, dark)
+        # Bounded blocks: tokens must be inside the dark media block
+        # and the [data-theme="dark"] block, not merely later in file.
+        for block in (self._block(css, "@media (prefers-color-scheme: dark)"),
+                      self._block(css, '[data-theme="dark"]')):
+            for token in ("--v2-color-bg:", "--v2-color-text:",
+                          "--v2-color-accent:"):
+                self.assertIn(token, block)
+        # Mobile breakpoint reduces padding AND font size (contract).
+        mobile = self._block(css, "@media (max-width: 640px)")
+        self.assertIn("padding:", mobile)
+        self.assertIn("font-size:", mobile)
+
+    @staticmethod
+    def _block(css, marker):
+        start = css.index(marker)
+        open_brace = css.index("{", start)
+        depth = 0
+        for i in range(open_brace, len(css)):
+            depth += {"{": 1, "}": -1}.get(css[i], 0)
+            if depth == 0:
+                return css[open_brace:i + 1]
+        raise AssertionError(f"unbalanced block: {marker}")
+
+    @staticmethod
+    def _token(block, name):
+        return re.search(rf"{re.escape(name)}:\s*(#[0-9a-fA-F]{{6}})",
+                         block).group(1)
+
+    @staticmethod
+    def _contrast(fg, bg):
+        def lum(hex_colour):
+            rgb = [int(hex_colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+            rgb = [c / 12.92 if c <= 0.03928
+                   else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+            return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+        hi, lo = sorted((lum(fg), lum(bg)), reverse=True)
+        return (hi + 0.05) / (lo + 0.05)
+
+    def test_accent_contrast_at_least_4_5_both_schemes(self):
+        css = CSS.read_text()
+        blocks = [self._block(css, ":root"),
+                  self._block(css, "@media (prefers-color-scheme: dark)"),
+                  self._block(css, '[data-theme="dark"]')]
+        for block in blocks:
+            accent = self._token(block, "--v2-color-accent")
+            for surface in ("--v2-color-bg", "--v2-color-surface"):
+                if surface + ":" in block:
+                    ratio = self._contrast(accent,
+                                           self._token(block, surface))
+                    self.assertGreaterEqual(
+                        ratio, 4.5, f"{accent} on {surface} = {ratio:.2f}")
 
     def test_plugin_enqueues_tokens_no_hardcoded_product_data(self):
         php, css = PHP.read_text(), CSS.read_text()

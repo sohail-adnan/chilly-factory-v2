@@ -23,6 +23,7 @@
 		--v2-color-text: #f2f4f7;
 		--v2-color-muted: #b6bfcc;
 		--v2-color-border: #343a45;
+		--v2-color-accent: #7aa7ff;
 		--v2-color-focus: #7aa7ff;
 		--v2-color-error: #ff8a7a;
 	}
@@ -33,6 +34,7 @@
 	--v2-color-text: #f2f4f7;
 	--v2-color-muted: #b6bfcc;
 	--v2-color-border: #343a45;
+	--v2-color-accent: #7aa7ff;
 	--v2-color-focus: #7aa7ff;
 	--v2-color-error: #ff8a7a;
 }
@@ -58,7 +60,10 @@
 	outline-offset: var(--v2-space-1);
 }
 @media (max-width: 640px) {
-	.v2-card { padding: var(--v2-space-2); }
+	.v2-card {
+		padding: var(--v2-space-2);
+		font-size: calc(var(--v2-font-size-body) - 1px);
+	}
 }
 @media (prefers-reduced-motion: reduce) {
 	.v2-card { transition: none; }
