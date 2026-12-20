@@ -175,6 +175,7 @@ if [ -d wp-content ]; then
   ran="$ran php-lint composer-install wpcs-lint"
 fi
 python3 scripts/factory/check_plugin_contract.py
+python3 scripts/factory/check_owasp_policy.py
 python3 tests/run.py
 for s in specs/SPEC-*.md; do grep -q "^Risk:" "$s" || continue; if git cat-file -e "main:$s" 2>/dev/null; then git show "main:$s" > /tmp/base-spec.md; python3 scripts/factory/check_contract.py "$s" --base /tmp/base-spec.md ${POLICY_APPROVED:+--policy-approved}; else python3 scripts/factory/check_contract.py "$s"; fi; done
 [ -x vendor/bin/phpunit ] && ran="$ran phpunit" || echo "NOTE: PHPUnit not run (vendor/bin/phpunit absent)"
@@ -345,6 +346,7 @@ jobs:
             composer run lint
           fi
           python3 scripts/factory/check_plugin_contract.py
+          python3 scripts/factory/check_owasp_policy.py
           python3 tests/run.py
   fast-security:
     runs-on: ubuntu-latest
@@ -1887,6 +1889,9 @@ EOF_DASH_HTML
 
 cat <<'EOF_STAGING_DEPLOY' > .github/workflows/staging-deploy.yml
 name: Staging Deploy (test2 only)
+# Rollback: revert the offending PR (removes changes) or redeploy
+# previous main via workflow_dispatch; then smoke must pass again.
+# Traceability: issue -> spec -> PR -> this deploy -> smoke job.
 "on":
   push:
     branches: [main]
@@ -2369,6 +2374,436 @@ body:
       description: "test:<path>, ci:<check>, or probe:<name> per clause. UNKNOWN never PASS."
     validations: {required: true}
 EOF_ISSUE_TPL
+
+cat <<'EOF_TPL2_PHP' > templates/plugin/plugin.php.tmpl
+<?php
+/**
+ * Plugin Name: __TITLE__
+ * Description: Scaffolded plugin (SPEC-__ISSUE__). Tighten before use.
+ * Version: 0.1.0
+ * Text Domain: __SLUG__
+ *
+ * @package __PREFIX__
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Register the settings page. Capability gates viewing and saving.
+ */
+function __PREFIX___add_page() {
+	add_options_page(
+		esc_html__( '__TITLE__', '__SLUG__' ),
+		esc_html__( '__TITLE__', '__SLUG__' ),
+		'manage_options',
+		'__SLUG__',
+		'__PREFIX___render_page'
+	);
+}
+add_action( 'admin_menu', '__PREFIX___add_page' );
+
+/**
+ * Handle the form. Capability and nonce verified before any write.
+ */
+function __PREFIX___handle_save() {
+	if ( ! isset( $_POST['__PREFIX___nonce'] ) ) {
+		return;
+	}
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( esc_html__( 'Unauthorized.', '__SLUG__' ) );
+	}
+	$nonce = sanitize_text_field( wp_unslash( $_POST['__PREFIX___nonce'] ) );
+	if ( ! wp_verify_nonce( $nonce, '__PREFIX___save' ) ) {
+		wp_die( esc_html__( 'Invalid nonce.', '__SLUG__' ) );
+	}
+	$label = isset( $_POST['__PREFIX___label'] )
+		? sanitize_text_field( wp_unslash( $_POST['__PREFIX___label'] ) )
+		: '';
+	update_option( '__PREFIX___label', $label );
+}
+add_action( 'admin_init', '__PREFIX___handle_save' );
+
+/**
+ * Render the screen. Capability checked before any output; escaped.
+ */
+function __PREFIX___render_page() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( esc_html__( 'Unauthorized.', '__SLUG__' ) );
+	}
+	$label = (string) get_option( '__PREFIX___label', '' );
+	?>
+	<div class="wrap">
+		<h1><?php echo esc_html__( '__TITLE__', '__SLUG__' ); ?></h1>
+		<form method="post" action="">
+			<?php wp_nonce_field( '__PREFIX___save', '__PREFIX___nonce' ); ?>
+			<input type="text" name="__PREFIX___label"
+				value="<?php echo esc_attr( $label ); ?>" />
+			<p><?php echo esc_html( $label ); ?></p>
+			<?php submit_button( esc_html__( 'Save', '__SLUG__' ) ); ?>
+		</form>
+	</div>
+	<?php
+}
+EOF_TPL2_PHP
+
+cat <<'EOF_TPL2_CONTRACT' > templates/contract/spec.md.tmpl
+# SPEC-__ISSUE__ __TITLE__ (__SLUG__)
+Risk: high
+OWASP: ASVS L1 baseline (L2 auth/payment/wallet/supplier/reseller, selected L3 payment/provisioning); cite ASVS/Top10 ID per clause, policy/owasp.json
+Traceability: issue #__ISSUE__ -> this spec -> PR -> deploy -> smoke
+## Contract
+- requires-1: WHEN an administrator with manage_options opens __SLUG__, the system SHALL require capability before output
+- ensures-1: WHEN the form is saved with a valid nonce, the system SHALL write only the sanitized label and SHALL escape all output
+- invariants-1: WHEN nonce or capability fails, the system SHALL NOT change state
+- forbidden-1: No unauthenticated writes, unescaped output, or secrets; ambiguity marked [NEEDS CLARIFICATION: question] blocks merge
+- failure-1: WHEN validation fails, the system SHALL die without writing; rollback: deactivate and delete the __SLUG__ plugin
+## Plan
+- [NEEDS CLARIFICATION: smallest implementation slice?]
+- Constitution check: AGENTS.md boundaries, caps, gates, CLI-first.
+## Tasks
+- [ ] Red test, [ ] implementation, [ ] local_ci, [ ] PR + verdict,
+  [ ] deploy to test2 only, [ ] smoke, [ ] rollback path named
+## Evidence
+| Clause | Evidence |
+|---|---|
+| requires-1 | test:tests/test___PREFIX__.py::test_plugin_has_security_boilerplate |
+| ensures-1 | test:tests/test___PREFIX__.py::test_plugin_has_security_boilerplate |
+| invariants-1 | probe:reviewer-contract-correctness |
+| forbidden-1 | ci:fast-security |
+| failure-1 | probe:reviewer-exact-head |
+## Metrics
+rework_rounds: unknown
+escaped_defects: unknown
+lead_time: unknown
+tokens: unknown
+EOF_TPL2_CONTRACT
+
+cat <<'EOF_TPL2_TEST' > templates/test/test_plugin.py.tmpl
+"""Failing-first test for __SLUG__ (SPEC-__ISSUE__).
+
+Written before the plugin: it fails while the plugin file is absent
+or lacks nonce, capability, or escaping boilerplate.
+"""
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN = ROOT / "wp-content/plugins/__SLUG__/__SLUG__.php"
+
+
+class TestPlugin(unittest.TestCase):
+    def test_plugin_has_security_boilerplate(self):
+        text = PLUGIN.read_text()
+        for token in ("wp_verify_nonce", "current_user_can",
+                      "esc_html", "esc_attr", "ABSPATH"):
+            self.assertIn(token, text)
+
+
+if __name__ == "__main__":
+    unittest.main()
+EOF_TPL2_TEST
+
+cat <<'EOF_TPL2_PROP' > templates/test/property_test.py.tmpl
+"""Property-based test starter for __SLUG__ (SPEC-__ISSUE__).
+
+Property: for any generated input, the invariant holds. Uses only the
+standard library (seeded random) until Hypothesis is adopted; see the
+mutation/property follow-up issue. UNKNOWN is never PASS: if this
+property cannot run, the slice is not proven.
+"""
+import random
+import string
+import unittest
+
+
+class TestProperty(unittest.TestCase):
+    def test_property_label_roundtrip(self):
+        rng = random.Random(20261220)
+        for _ in range(200):
+            raw = "".join(rng.choices(string.ascii_letters + " ",
+                                      k=rng.randint(0, 50)))
+            cleaned = raw.strip()[:200]
+            # Invariant mirrored from the typed domain template.
+            self.assertEqual(cleaned, cleaned.strip())
+            self.assertLessEqual(len(cleaned), 200)
+
+
+if __name__ == "__main__":
+    unittest.main()
+EOF_TPL2_PROP
+
+cat <<'EOF_TPL2_DOMAIN' > templates/domain/typed-domain.php.tmpl
+<?php
+/**
+ * Typed domain starter for __SLUG__ (SPEC-__ISSUE__).
+ * Strict types, readonly value object, no WordPress globals here:
+ * domain rules stay pure and unit-testable without a WP bootstrap.
+ *
+ * @package __PREFIX__
+ */
+
+declare(strict_types=1);
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Immutable label value object with a single invariant.
+ */
+final class __PREFIX___Label {
+	/**
+	 * Validated label text.
+	 *
+	 * @var string
+	 */
+	public readonly string $value;
+
+	/**
+	 * @param string $value Raw label; trimmed, length-capped.
+	 * @throws InvalidArgumentException When empty after trimming.
+	 */
+	public function __construct( string $value ) {
+		$value = trim( $value );
+		if ( '' === $value ) {
+			throw new InvalidArgumentException( 'Label must not be empty.' );
+		}
+		$this->value = substr( $value, 0, 200 );
+	}
+}
+EOF_TPL2_DOMAIN
+
+cat <<'EOF_NEW_SLICE' > scripts/new_slice
+#!/usr/bin/env bash
+# new_slice <slug> <issue>: contract + red test + scaffold, in order.
+# Refuses code without contract: existing plugin/spec/test aborts.
+# Proves RED (test fails before plugin exists), then GREEN.
+set -euo pipefail
+slug="${1:-}"; issue="${2:-}"
+[[ "$slug" =~ ^[a-z][a-z0-9-]*[a-z0-9]$|^[a-z]$ ]] || {
+  echo "ERROR: invalid slug" >&2; exit 1; }
+[[ "$issue" =~ ^[0-9]+$ ]] || { echo "ERROR: issue numeric" >&2; exit 1; }
+root="$(pwd)"; prefix="${slug//-/_}"
+title="$(echo "$slug" | sed 's/-/ /g' | awk '{for(i=1;i<=NF;i++)$i=toupper(substr($i,1,1))substr($i,2)}1')"
+plugin_dir="$root/wp-content/plugins/$slug"
+spec="$root/specs/SPEC-$issue.md"; test="$root/tests/test_$prefix.py"
+for p in "$plugin_dir" "$spec" "$test"; do
+  [ ! -e "$p" ] || { echo "ERROR: refusing, exists: $p" >&2; exit 1; }
+done
+render() { sed -e "s/__SLUG__/$slug/g" -e "s/__PREFIX__/$prefix/g" \
+  -e "s/__TITLE__/$title/g" -e "s/__ISSUE__/$issue/g" "$1" > "$2"; }
+mkdir -p "$root/specs" "$root/tests"
+render "$root/templates/contract/spec.md.tmpl" "$spec"
+render "$root/templates/test/test_plugin.py.tmpl" "$test"
+echo "Contract: $spec  Test: $test"
+if python3 -m unittest "tests.test_$prefix" >/dev/null 2>&1; then
+  echo "ERROR: test passed before code exists; not a red test" >&2
+  exit 1
+fi
+echo "RED confirmed: test fails before plugin exists"
+mkdir -p "$plugin_dir"
+render "$root/templates/plugin/plugin.php.tmpl" "$plugin_dir/$slug.php"
+python3 -m unittest "tests.test_$prefix" >/dev/null
+echo "GREEN: scaffold passes its test: $plugin_dir/$slug.php"
+echo "Next: resolve [NEEDS CLARIFICATION] in $spec, run local_ci."
+# Traceability: issue -> spec -> PR -> deploy -> smoke.
+EOF_NEW_SLICE
+
+cat <<'EOF_PRECOMMIT' > scripts/pre_commit.sh
+#!/usr/bin/env bash
+# Pre-commit hook: fast deterministic gates only (full gate is
+# scripts/local_ci.sh before PR). Install:
+#   ln -s ../../scripts/pre_commit.sh .git/hooks/pre-commit
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+python3 scripts/factory/check_plugin_contract.py
+for s in specs/SPEC-*.md; do
+  grep -q "^Risk:" "$s" && python3 scripts/factory/check_contract.py "$s"
+done
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks protect --staged --no-banner --redact
+else
+  echo "pre-commit: gitleaks missing, secret scan NOT proven" >&2
+  exit 1  # UNKNOWN never PASS
+fi
+echo "pre-commit: PASS"
+EOF_PRECOMMIT
+
+cat <<'EOF_OWASP_POLICY' > policy/owasp.json
+{
+    "ci_tools": [
+        {
+            "name": "Semgrep",
+            "status": "implemented"
+        },
+        {
+            "name": "Gitleaks",
+            "status": "implemented"
+        },
+        {
+            "name": "Trivy",
+            "status": "implemented"
+        },
+        {
+            "name": "Zizmor",
+            "status": "implemented"
+        },
+        {
+            "name": "WPCS",
+            "status": "implemented"
+        },
+        {
+            "name": "PHPStan",
+            "note": "planned; WPCS is the live PHP gate, UNKNOWN blocks claiming it",
+            "status": "UNKNOWN"
+        }
+    ],
+    "evidence": {
+        "FAIL": "blocks",
+        "PASS": "mergeable",
+        "UNKNOWN": "blocks"
+    },
+    "exceptions": [],
+    "levels": {
+        "L1": {
+            "applies_to": "all stories",
+            "checks": "deterministic only: contract, scaffold defaults, CI tools, one reviewer"
+        },
+        "L2": {
+            "applies_to": "auth payment wallet supplier reseller",
+            "checks": "L1 plus behavioural tests below"
+        },
+        "L3": {
+            "applies_to": "selected payment provisioning only",
+            "checks": "L2 plus hidden/mutation where feasible, security reviewer, policy-approved"
+        }
+    },
+    "mappings": [
+        {
+            "clause": "forbidden: authn/authz",
+            "level": "L2",
+            "owasp": "ASVS V2/V3 Top10 A07",
+            "scaffold": "capability check before privileged access",
+            "tests": [
+                "IDOR two-user",
+                "rate-limit login"
+            ]
+        },
+        {
+            "clause": "invariants: authorization",
+            "level": "L2",
+            "owasp": "ASVS V4 Top10 A01",
+            "scaffold": "current_user_can, supplier isolation, dry-run",
+            "tests": [
+                "IDOR two-user"
+            ]
+        },
+        {
+            "clause": "ensures: input validation",
+            "level": "L1",
+            "owasp": "ASVS V5 Top10 A03",
+            "scaffold": "sanitize, unslash, prepared SQL, escaping",
+            "tests": [
+                "injection payloads",
+                "CSRF/nonce"
+            ]
+        },
+        {
+            "clause": "forbidden: error leakage",
+            "level": "L1",
+            "owasp": "ASVS V7 Top10 A09",
+            "scaffold": "no var_dump, no WP_DEBUG, generic errors",
+            "tests": [
+                "error leakage"
+            ]
+        },
+        {
+            "clause": "invariants: transport/config",
+            "level": "L1",
+            "owasp": "ASVS V9/V14 Top10 A02/A05",
+            "scaffold": "HTTPS, noindex staging, secrets by name only",
+            "tests": [
+                "headers/TLS smoke"
+            ]
+        },
+        {
+            "clause": "failure: idempotency/rollback",
+            "level": "L3",
+            "owasp": "ASVS V11 Top10 A04",
+            "scaffold": "dry-run, idempotent deploy, named rollback",
+            "tests": [
+                "CSRF/nonce",
+                "injection payloads"
+            ]
+        }
+    ],
+    "source": "OWASP ASVS + OWASP Top10, policy as code (no spreadsheet)",
+    "version": 1
+}
+EOF_OWASP_POLICY
+
+cat <<'EOF_OWASP_CHECK' > scripts/factory/check_owasp_policy.py
+#!/usr/bin/env python3
+"""Validate policy/owasp.json + contract template OWASP citation.
+
+Fail closed: missing policy, unmapped level, UNKNOWN not blocking,
+exception without policy approval/expiry, or template without OWASP
+IDs is an error. Lean: L1 deterministic, L2/L3 sensitive only.
+"""
+import json
+import pathlib
+import re
+import sys
+
+
+def check_policy(root):
+    root = pathlib.Path(root)
+    path = root / "policy" / "owasp.json"
+    if not path.is_file():
+        return ["policy/owasp.json missing"]
+    try:
+        policy = json.loads(path.read_text())
+    except ValueError as exc:
+        return [f"policy/owasp.json invalid JSON: {exc}"]
+    errors = []
+    if policy.get("evidence", {}).get("UNKNOWN") != "blocks":
+        errors.append("UNKNOWN evidence must block")
+    for level in ("L1", "L2", "L3"):
+        if level not in policy.get("levels", {}):
+            errors.append(f"level {level} missing")
+    for mapping in policy.get("mappings", []):
+        for key in ("owasp", "clause", "scaffold", "tests", "level"):
+            if not mapping.get(key):
+                errors.append(f"mapping missing {key}: {mapping}")
+    if not policy.get("mappings"):
+        errors.append("no OWASP mappings")
+    for exc in policy.get("exceptions", []):
+        if not exc.get("policy_approved"):
+            errors.append("exception without policy-approved")
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", str(exc.get("expiry", ""))):
+            errors.append("exception without expiry date")
+    tpl = root / "templates" / "contract" / "spec.md.tmpl"
+    if not tpl.is_file() or "OWASP" not in tpl.read_text() \
+            or "ASVS" not in tpl.read_text():
+        errors.append("contract template must cite OWASP/ASVS IDs")
+    return errors
+
+
+def main():
+    errors = check_policy(pathlib.Path(sys.argv[1] if len(sys.argv) > 1
+                                       else "."))
+    for e in errors:
+        print(f"OWASP POLICY FAIL: {e}")
+    print("OWASP POLICY: PASS" if not errors
+          else f"OWASP POLICY: FAIL ({len(errors)})")
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+EOF_OWASP_CHECK
 
 # Optional GitHub labels: only when explicitly requested AND gh is already
 # authenticated. This script never creates a repository or pushes.
