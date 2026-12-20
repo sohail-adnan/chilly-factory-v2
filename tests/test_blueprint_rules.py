@@ -114,5 +114,13 @@ class Blueprint(unittest.TestCase):
                      "+$s->create"+"Order($a);"):
             self.assertEqual(route(["a.php"],diff)[0],"high",diff)
 
+    def test_pr56_second_fail_secret_forms(self):
+        s="abcd"+"efgh12345678"; a="abcd"+"efghijkl"
+        for d in ("+"+"pass"+"word => '"+s+"'","+"+"api_"+"key => '"+s+"'",
+                  "+"+"tok"+"en=> '"+s+"'","+"+"api_"+"key: "+a,
+                  "+"+"secret_"+"key = '"+s+"'","+"+"secret_"+"key: "+a):
+            self.assertIn("secret-shaped-string",detect(d+"\n"),d)
+        self.assertEqual(detect("+password: required\n",["docs/x.md"]),[])
+
 if __name__ == "__main__":
     unittest.main()

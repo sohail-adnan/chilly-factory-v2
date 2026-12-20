@@ -8,7 +8,7 @@ must be flagged in a diff before merge. Any class undetected = FAIL.
 from __future__ import annotations
 import re
 
-_NAME = (r"(?:api[_-]?key|private[_-]?key|password|passwd|secret"
+_NAME = (r"(?:api[_-]?key|private[_-]?key|secret[_-]?key|password|passwd|secret"
          r"|auth[_-]?token|access[_-]?token|token)")
 SECRET_SHAPE = re.compile(
     r"(AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}"
@@ -19,8 +19,10 @@ SECRET_SHAPE = re.compile(
     r"[A-Z0-9_]*['\"]\s*,\s*['\"][^'\"]{8,}['\"]"
     r"|^(?:export\s+)?[A-Z0-9_]*(?:API_KEY|SECRET|PASSWORD|TOKEN)"
     r"[A-Z0-9_]*=[^\s'\"]{8,}"
-    r"|" + _NAME + r"\s*[:=]\s*(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{8,}"
-    r"|['\"]" + _NAME + r"['\"]\s*=>\s*['\"][^'\"]{8,}['\"])", re.I)
+    r"|" + _NAME + r"\s*[:=]\s*(?:(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{8,}"
+    r"|[A-Za-z0-9_-]{12,})"
+    r"|['\"]?" + _NAME + r"['\"]?\s*=>\s*(?:['\"][^'\"]{8,}['\"]"
+    r"|[A-Za-z0-9_-]{12,}))", re.I)
 FORBIDDEN_PATHS = (".github/workflows/", "policy/", "AGENTS.md",
                    "scripts/factory/", "bootstrap_factory.sh")
 
