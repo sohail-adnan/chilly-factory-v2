@@ -1,4 +1,4 @@
-"""Vertical slice downgrade-on-load contract tests (SPEC-63, rollback proof)."""
+"""Vertical slice downgrade-on-load contract tests (SPEC-63, redeploy proof)."""
 import unittest
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
