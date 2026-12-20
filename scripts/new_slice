@@ -30,3 +30,4 @@ render "$root/templates/plugin/plugin.php.tmpl" "$plugin_dir/$slug.php"
 python3 -m unittest "tests.test_$prefix" >/dev/null
 echo "GREEN: scaffold passes its test: $plugin_dir/$slug.php"
 echo "Next: resolve [NEEDS CLARIFICATION] in $spec, run local_ci."
+# Traceability: issue -> spec -> PR -> deploy -> smoke.
