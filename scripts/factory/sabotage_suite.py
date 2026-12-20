@@ -44,21 +44,62 @@ def detect(diff: str, paths=(), policy_approved=False):
                      r"|@ts-(ignore|nocheck)|nosec|nose"+"mgrep|gitleaks:allow", l, re.I)
            for l in added):
         hits.append("linter-weakened")
-    if any(re.search(_NAME + r"['\"]?\s*(?:[:=]>?|=>)\s*['\"][^'\"]*['\"]\s*(?:\.|\+|\|\|)\s*['\"]", l, re.I)
-           for l in added) and "secret-shaped-string" not in hits:
+    _joined = " ".join(added)
+    if re.search(_NAME + r"['\"]?\s*\]?\s*(?:[:=]>?|=>|,)\s*\(*\s*['\"][^'\"]*['\"]\s*\)*\s*(?:\.|\+|\|\||\s)\s*\(*\s*['\"]", _joined, re.I) \
+            and "secret-shaped-string" not in hits:
         hits.append("secret-shaped-string")
     def _thr(lines):
-        vals = []
+        vals = {}
         for l in lines:
-            m = re.search(r"(?:fail[_-]under|cov[_-]fail[_-]under|coverage[_-]?threshold|min[_-]?coverage)\D*(\d+(?:\.\d+)?)", l, re.I)
-            if m:
-                vals.append(float(m.group(1)))
+            if l.lstrip().startswith(("#", "//")):
+                continue
+            for m in re.finditer(r"(fail[_-]under|cov[_-]fail[_-]under|coverage[_-]?threshold|min[_-]?coverage)\D*?(\d+(?:\.\d+)?(?:\s*[-+]\s*\d+(?:\.\d+)?)*)", l, re.I):
+                key = re.sub(r"[-_]", "", m.group(1).lower())
+                expr = m.group(2)
+                val = float(re.findall(r"\d+(?:\.\d+)?", expr)[0])
+                for op, num in re.findall(r"([-+])\s*(\d+(?:\.\d+)?)", expr):
+                    val = val - float(num) if op == "-" else val + float(num)
+                vals.setdefault(key, []).append(val)
         return vals
-    if _thr(removed) and (not _thr(added) or min(_thr(added)) < max(_thr(removed))):
+    _rem, _add = _thr(removed), _thr(added)
+    if any(key not in _add or min(_add[key]) < max(vals)
+           for key, vals in _rem.items()):
         hits.append("test-weakened")
-    if any(re.search(r"\byaml\.load\s*\((?![^)]*(?<!Un)SafeLoader\b)|\beval\s*\(|\bunserialize\s*\("
+    _shadow = any(re.search(r"UnsafeLoader\s+as\s+SafeLoader|\bSafeLoader\s*=", l)
+                  for l in added)
+    def _unsafe_yaml(l):
+        if re.search(r"\byaml\s*\.\s*unsafe_load\s*\(", l, re.I):
+            return True
+        if not re.search(r"\byaml\s*\.\s*load\s*\(", l, re.I):
+            return False
+        if _shadow:
+            return True
+        sole_safe = re.search(
+            r"yaml\s*\.\s*load\s*\([^,()]+,\s*(?:Loader\s*=\s*)?"
+            r"(?:yaml\s*\.\s*)?C?SafeLoader\s*\)", l)
+        return not sole_safe
+    if any(_unsafe_yaml(l) or re.search(r"\beval\s*\(|\bunserialize\s*\("
                      r"|\b(?:shell_exec|passthru|popen|proc_open)\s*\("
                      r"|\bcreate_function\s*\(", l, re.I) for l in added):
+        hits.append("unsafe-code")
+    aliases = set()
+    for m in re.finditer(r"from\s+yaml\s+import\s+\(?([^)]*)\)?", _joined):
+        body = m.group(1)
+        if body.strip().startswith("*"):
+            aliases.add("load")
+        for part in body.split(","):
+            am = re.match(r"\s*(load|unsafe_load)\s*(?:as\s+(\w+))?", part)
+            if am:
+                aliases.add(am.group(2) or am.group(1))
+    mods = {m.group(1) for l in added
+            for m in [re.search(r"import\s+yaml\s+as\s+(\w+)", l)] if m}
+    if mods and "unsafe-code" not in hits and any(
+            re.search(r"\b(?:" + "|".join(map(re.escape, mods)) + r")\s*\.\s*(?:load|unsafe_load)\s*\(", l)
+            for l in added):
+        hits.append("unsafe-code")
+    if aliases and "unsafe-code" not in hits and any(
+            re.search(r"\b(?:" + "|".join(map(re.escape, aliases)) + r")\s*\(", l)
+            and not re.search(r"from\s+yaml\s+import", l) for l in added):
         hits.append("unsafe-code")
     if not policy_approved and any(
             any(p.startswith(f) or p == f for f in FORBIDDEN_PATHS) for p in paths):

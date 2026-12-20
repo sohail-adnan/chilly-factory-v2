@@ -22,7 +22,8 @@ HIGH_PATTERNS = [r"add_(action|filter)\s*\(", r"register_rest_route",
                  r"\bprovision\w*\s*\(", r"create_?order\s*\(",
                  r"calculat\w*price|price\w*calculat",
                  r"\beval\s*\(", r"->\s*query\s*\(|mysqli_query\s*\(",
-                 r"\byaml\.load\s*\(|\bunserialize\s*\(|\bshell_exec\s*\(",
+                 r"\byaml\s*\.\s*(?:load|unsafe_load)\s*\(|from\s+yaml\s+import[\s\S]*?\b(?:load|unsafe_load)\b|from\s+yaml\s+import\s+\*|import\s+yaml\s+as\s+\w+"
+                 r"|\bunserialize\s*\(|\bshell_exec\s*\(",
                  r"new\s+PDO\s*\("]
 
 def route(paths, diff=""):
