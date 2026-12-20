@@ -32,7 +32,7 @@ Boundaries: trust boundaries GitHub CI/staging deploy; actors builder/reviewer/s
 tokens: unknown
 human_minutes: unknown
 cycle_time: unknown
-first_pass: unknown
+first_pass: fail (policy label added after CI start; sabotage step)
 rework_rounds: unknown
 escaped_defects: unknown
 gate_roi: unknown
