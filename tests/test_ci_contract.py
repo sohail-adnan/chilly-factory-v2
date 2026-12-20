@@ -8,6 +8,10 @@ class TestCiContract(unittest.TestCase):
         self.assertIn("pull_request.base.sha", wf)
         self.assertIn("policy-approved", wf)
         self.assertIn("labels", wf)
+    def test_rename_cannot_evade_base_check(self):
+        # rename+weaken: --no-renames lists the source, deletion check fails closed
+        for f in (".github/workflows/dev-ci.yml", "bootstrap_factory.sh"):
+            self.assertIn("--no-renames", (ROOT / f).read_text(), f)
     def test_bootstrap_mirrors_ci_contract_step(self):
         boot = (ROOT / "bootstrap_factory.sh").read_text()
         self.assertIn("check_contract.py", boot)
