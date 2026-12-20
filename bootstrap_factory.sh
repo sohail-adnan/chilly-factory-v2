@@ -6,175 +6,134 @@
 set -euo pipefail
 
 echo "==> Bootstrapping lean factory v2 pilot..."
-mkdir -p .github/workflows scripts/factory scripts/templates/plugin tests specs docs/dashboard runtime
+mkdir -p .github/workflows .github/instructions .github/ISSUE_TEMPLATE scripts/factory scripts/templates/plugin skills/contract-proof skills/security-review templates/plugin templates/contract templates/test templates/domain policy tests specs docs/dashboard runtime
 
 cat <<'EOF_AGENTS' > AGENTS.md
-# Lean Factory v2 Knowledge Base (isolated pilot)
+# Factory v2 Constitution (isolated pilot)
 
-## Binding rules
-- This is an isolated pilot. Staging allowed ONLY test2.blackbyte.net
-  (Sohail, 2026-12-20). Never deploy to, sync with,
-  or change live, chilly.red, test.blackbyte.net, or tandav systems.
-  Production is out of scope. Done for staging-affecting work means
-  merged plus deployed plus smoke passed on test2; a skipped deploy is not Done
-  (secrets absent) and stays documented as unproven.
-- Provisioning and payments stay in DRY_RUN mode. No real orders, no
-  real charges, and no production credentials anywhere in this repo.
-- This repository is public. Never commit secrets, personal data,
-  internal hostnames or URLs, provider credentials, or security
-  findings. Report security issues privately (see SECURITY.md).
-- Tool discipline (Sohail, 2026-12-20): ALL tool calls CLI first.
-  MCP requires Sohail or coordinator recorded approval before use.
-  If no CLI exists, build a CLI wrapper for the API (commit it under
-  scripts/cli/, no secrets) rather than falling back to MCP or browser.
-  Browser is last, for login, visual, or human steps only. This applies
-  to DirectAdmin, Cloudflare, GitHub, and WordPress. Existing CLIs:
-  custom GitHub CLI (github_actions.py / gh2.py), /opt/hatch/bin/cloudflare,
-  /opt/hatch/bin/github, Playwright CLI for QA.
-- Playwright CLI is the default QA tool. No Done claim without mobile and
-  desktop, light and dark, hard-refreshed Playwright evidence.
-- No secrets or customer PII in code, issues, logs, or workflow files.
-  Run a secret scan before every push.
-- Third-party provider access is for the repository owner and the
-  coordinator only. End users never get wp-admin and never get direct
-  provider access.
-- Atomic scope: one issue per PR, at most 300 lines changed per PR.
+## Commands
+- New slice: `bash scripts/new_slice <slug> <issue>` (contract+test+scaffold)
+- Full local CI: `bash scripts/local_ci.sh` before opening a pull request
+- Contract check: `python3 scripts/factory/check_contract.py specs/SPEC-<issue>.md`
+- Plugin gate: `python3 scripts/factory/check_plugin_contract.py`
+- Tests: `python3 tests/run.py` · QA: Playwright CLI (mobile/desktop, light/dark)
+- Detail on demand: skills/ (contract-proof, security-review),
+  .github/instructions/ (path-specific), docs/, specs/README.md
+
+## Boundaries
+### Always
+- Contract first: specs/SPEC-<issue>.md, red test, then code. Mark
+  ambiguity `[NEEDS CLARIFICATION: question]`; unresolved blocks merge.
+- Constitution check in every PR: this file, contract, caps, gates.
+- ALL tool calls CLI first; build a CLI wrapper (scripts/cli/, no
+  secrets) if none exists. Applies DirectAdmin, Cloudflare, GitHub,
+  WordPress. Existing: custom GitHub CLI, /opt/hatch/bin/cloudflare,
+  /opt/hatch/bin/github, Playwright CLI.
+- Atomic scope: one issue per PR, at most 300 lines or justify.
+- Secret scan before push; evidence for every claim; unknown=unknown
+  and UNKNOWN never PASS: unknown evidence fails the gate.
+- Traceability: issue -> spec -> PR -> deploy -> smoke, linked in
+  the PR body; every deploy has a named rollback path.
+- Roles: 3-4 specialised roles (builder, reviewer, security,
+  coordinator), not a swarm; reviewer is disagreeable by design.
+### Ask first
+- MCP requires Sohail or coordinator recorded approval before use.
+- Protected paths (.github/workflows/, AGENTS.md, scripts/factory/):
+  policy-approved label from owner plus extra security review.
+- Anything paid, destructive, live, or credential-touching.
+### Never
+- Browser except last, for login, visual, or human steps only.
+  (Browser is last.)
+- Deploy except staging allowed ONLY test2.blackbyte.net (Sohail,
+  2026-12-20): never live, chilly.red, test.blackbyte.net, or tandav.
+  Done = merged plus deployed plus smoke passed; a skipped deploy is not Done
+  and stays documented as unproven.
+- Secrets, PII, internal hostnames, or findings in this public repo,
+  code, issues, logs, or workflows. Report via SECURITY.md.
+- Provisioning/payments live: DRY_RUN only, no real orders, no real
+  charges, no production credentials. End users never wp-admin or
+  provider access (owner + coordinator only).
+- pull_request_target with untrusted checkout; weaken a gate for green.
+
+## Risk-tiered lean governance (gate budget)
+The story is the contract: issue template carries clauses, EARS
+acceptance, Paths, and risk tier; builder executes, cannot reinterpret.
+[NEEDS CLARIFICATION: question] blocks the ready label.
+- Low risk: short contract (requires/ensures/forbidden + EARS),
+  generator (new_slice) + local CI + CI + one reviewer only.
+- Medium risk: low plus property tests.
+- High risk: medium plus hidden/mutation tests where feasible,
+  security reviewer, and policy-approved label. Nothing else escalates.
+- Gate budget: no gate without a measured defect it prevents; gates
+  are deterministic, automatic, under about 2 minutes. Review gates
+  on evidence: if a gate's queue or rework cost exceeds the defect
+  cost it prevents, cut it or automate it. Governance must never slow
+  fast agents more than the defects it stops.
+
+## OWASP baseline
+ASVS L1 all stories, L2 auth/payment/wallet/supplier/reseller,
+selected L3 payment/provisioning only. Policy as code:
+policy/owasp.json, validator in CI/local CI, UNKNOWN blocks,
+exceptions need policy-approved label + expiry. Lean tiers above.
 
 ## Capacity caps
-- Active packages: 9. Build: 3. Validation: 3. Ready queue: 6.
-- Design: 2. Staging: 2.
-- Concurrent builders must not claim overlapping file paths. The
-  dispatcher enforces a file-path-overlap guard using each issue's
-  declared `Paths:` line.
+Active 9, build 3, validation 3, ready queue 6, design 2, staging 2.
+Builders never claim overlapping paths (dispatcher `Paths:` guard).
 
-## WordPress and WooCommerce security policy
-Every PHP change must enforce:
-1. Nonces: wp_verify_nonce() or check_ajax_referer() on state-changing
-   POST, AJAX, and REST requests.
-2. Authorization: current_user_can() before privileged reads or writes.
-3. Prepared SQL: $wpdb->prepare() on every database query.
-4. Escaping: esc_html(), esc_attr(), esc_url(), or wp_kses_post() on output.
-5. Clean code: pass WPCS lint, no var_dump(), no WP_DEBUG overrides.
+## WordPress security (every PHP change)
+Nonce (wp_verify_nonce/check_ajax_referer) on state change;
+current_user_can() before privileged access; $wpdb->prepare() for SQL;
+esc_html/esc_attr/esc_url/wp_kses_post on output; WPCS clean, no
+var_dump, no WP_DEBUG overrides. Detail: .github/instructions/php.instructions.md
 
-## Day-1 TDD definition of done (builder)
-1. Red: write a failing test in tests/ and/or scripts/qa_gate.mjs first.
-2. Green: write the minimal secure implementation.
-3. Spec: add or update specs/SPEC-<issue>.md for new contracts.
-4. Verify: run bash scripts/local_ci.sh (full CI locally) and secret scan.
-5. PR: include "Closes #<issue>".
+## Definition of done (builder)
+1. Red: failing test first. 2. Green: minimal secure implementation.
+3. Spec contract updated. 4. `bash scripts/local_ci.sh` full pass,
+pasted in PR (php -l, composer/WPCS, tests/run.py + PHPUnit, node
+--check, gitleaks/semgrep/trivy/zizmor, TDD check, Playwright qa_gate;
+missing tool = say so, never claim verification). PHPUnit tests are
+<ClassName>Test.php. 5. PR body: Closes #<issue>, constitution check.
+No Done without mobile+desktop, light+dark, hard-refreshed evidence.
 
-## First-build quality (builder, before PR)
-- Before opening a pull request, reproduce FULL CI locally by running
-  `bash scripts/local_ci.sh` and paste its result in the PR body. It runs
-  php -l, composer install, composer run lint (WPCS), tests/run.py
-  (Python tests plus PHPUnit when vendor exists), node --check,
-  gitleaks/semgrep/trivy/zizmor, the TDD changed-files check, and the
-  Playwright qa_gate (installs playwright@1.49.0 like CI). Local green on a subset is not evidence; CI must
-  not be the first place a failure is seen. If any required tool is
-  missing locally, say so in the PR instead of claiming verification.
-- PHPUnit needs phpunit.xml.dist (shipped by bootstrap) and test files
-  named <ClassName>Test.php; a WordPress-style class-*.php name is not
-  discovered and fails CI with "No tests executed".
+## Contract-proof (CI-enforced, exceeds markdown honour)
+Spec Kit shape (constitution/spec/plan/tasks) plus machine proof:
+high risk (payment, login, supplier, security, auth, secrets,
+checkout, protected): requires/ensures/invariants/forbidden/failure
+with rollback. Low: requires/ensures/forbidden. Every clause maps in
+Evidence to test:<path>, ci:<check>, or probe:<name>; unmapped = not
+done. CI runs check_contract.py with --base on changed specs;
+weakening needs policy-approved. Metrics unknown stays unknown.
+Detail: skills/contract-proof/SKILL.md
 
-## Bypass-class checklist (security / guardrail work)
-Before opening a PR, probe and add a regression test for each class:
-- Scan scope: whole tree, not selected dirs; excluded dirs justified.
-- Extensionless files and odd suffixes (.inc/.phtml/.php5/.ts/.txt),
-  case-insensitive suffixes; no extension whitelist.
-- NUL/binary prefix must not skip a file; strip NULs and scan payload.
-- Symlinked files and directories followed, with a cycle guard.
-- Secret syntax forms: dot, bracket, and spaced-dot secret references,
-  lowercase/mixed case; allowlist must not leak (NAME_EVIL flagged).
-- Naming variants: verb-first, noun-first, plurals, camelCase, and
-  canonical provider shapes (provider noun create calls,
-  e.g. charges / paymentIntents / orders create).
-- Per-pattern assertions: each pattern individually proven, never
-  "at least N of M patterns fire".
-- Prose false positives: documentation sentences about checkout,
-  provisioning, or payments stay clean; scope patterns to call forms.
-
-## Reviewer convergence bar
-- Rounds 1-3: reviewer may block on any genuine bypass or defect.
-- After round 3, the bar is canonical provider shapes plus the listed
-  verb/noun forms in the checklist above, with no regressions, no
-  secrets/PII, and no false-positive breakage. Exotic naming variants
-  and obfuscated/dynamic/encoded calls beyond that bar are documented limits (tripwire, not proof), recorded in the verdict, not blocking.
-- Reviewer must state the bar applied; builder must not weaken a gate
-  to force green.
-
-## Contract-proof (every issue and PR)
-Lean contract, adapted from the Rattle Handbook contracts guide
-(https://rattlehandbook.com/guides/contracts) - principle only, not
-Rattle itself and not formal proof. In Rattle, requires is what every
-verified caller must prove (nothing checks it at run time), ensures
-holds if the function returns, invariants are ghost/model facts kept
-true, and contracts become proof goals: the build fails unless every
-goal is proved. Our adaptation: clauses become evidence goals and the
-PR blocks unless each is proved by its mapped evidence. Forbidden and
-failure/rollback are factory additions, analogous to Rattle's
-never_panics/total attributes, not Rattle syntax. The issue declares
-risk and paths; specs/SPEC-<issue>.md carries the contract:
-- High risk (payment, login, supplier, security, auth, secrets,
-  checkout, protected paths): full contract - requires, ensures,
-  invariants, forbidden, failure with rollback.
-- Low risk: short contract - requires, ensures, forbidden.
-- Every clause (requires-1, ensures-1, ...) maps clause-by-clause in
-  the Evidence table to machine-checkable evidence: test:<path>,
-  ci:<check>, or probe:<name>. Unmapped clause = not done.
-- Validate before PR: python3 scripts/factory/check_contract.py
-  specs/SPEC-<issue>.md (also run by scripts/local_ci.sh and by GitHub
-  CI on changed specs, with --base against the PR base and the
-  policy-approved label passed from PR labels).
-- Builder must not weaken or remove a clause to pass. Contract change
-  vs base needs policy-approved label; validator enforces with --base.
-- Reviewer checks separately: (a) contract correctness - right
-  clauses, right risk tier, no missing forbidden/failure; then
-  (b) exact-head proof - evidence actually passes on this head.
-  PASS needs both; state both in the verdict comment.
-- Metrics in the spec, updated at merge: rework_rounds,
-  escaped_defects, lead_time, tokens. Unknown stays unknown;
-  never invent a number to fill the table.
+## Bypass-class checklist (security work; detail skills/security-review)
+Probe + regression-test each: whole-tree scan scope; extensionless and
+odd/case-variant suffixes; NUL/binary prefix; symlinks with cycle
+guard; secret syntax forms and allowlist leaks; naming variants and
+canonical provider shapes; per-pattern assertions; prose
+false positive safety. Convergence bar: rounds 1-3 any genuine bypass;
+after round 3 canonical shapes + checklist forms, no regressions;
+exotic variants are documented limits, not blocking. State the bar.
 
 ## Reviewer contract (fail-closed)
-Audit the diff only after CI is green. Line 1 of the PR comment must be
-exactly one of:
-- VERDICT PASS reviewer head=<40-char-lowercase-sha>
-- VERDICT FAIL reviewer head=<40-char-lowercase-sha>
-The verdict is bound to the exact current head SHA. A stale, malformed,
-untrusted, or issue (non-PR) verdict never counts.
-
-## Protected paths, risk escalation, and auto-merge
-- Protected paths: .github/workflows/, AGENTS.md, scripts/factory/.
-  High-risk paths: anything matching payment, checkout, provisioning,
-  provider, supplier, or pricing. Changes in either set need the
-  policy-approved label from the repository owner plus an extra
-  security review; one reviewer alone is not enough there.
-- One reviewer is a single point of failure, and reviewer independence
-  is procedural because agents act through the owner account. The
-  risk-based escalation above is mandatory, not optional.
-- Auto-merge only for same-repository agent/* branches (never fork
-  pull requests), only when every check is SUCCESS, the latest
-  countable verdict is PASS for the current head, and there is no
-  needs-human label.
-- Never use pull_request_target with checkout of untrusted code.
+Audit only after CI green. PR comment line 1 exactly:
+`VERDICT PASS reviewer head=<40-char-lowercase-sha>` (or FAIL).
+Check (a) contract correctness, then (b) exact-head proof; PASS
+needs both. Stale/malformed/untrusted/issue verdicts never count.
+Auto-merge: same-repo agent/* only, all checks SUCCESS, latest
+countable PASS on current head, no needs-human label. One reviewer
+is a single point of failure: protected/high-risk escalation mandatory.
+Reviewer cannot edit gates in the same PR they review; gate changes
+need a separate PR and independent review. Self-tests are blind:
+deterministic gates and independent tests decide, not worker claims.
 
 ## Dispatcher and watchdog
-- Dispatcher cadence: every 5 minutes, hard finish box, quota guard
-  halts spawning below 500 GitHub API requests remaining.
-- The dispatcher writes runtime/next_spawn.json atomically and prints it.
-  The coordinator reads that plan and spawns subagents natively.
-  There is no spawn-hook environment variable and no webhook bridge;
-  spawning is polling, not event-driven. A future option is using the
-  owner's GitHub notification mailbox as a wake-up hint only, always
-  verified against the GitHub API, which remains the source of truth.
-- Watchdog cadence: every 60 seconds; it reclaims expired agent leases
-  and stale heartbeats. Every spawn requires ack within 60 seconds and
-  heartbeat within 180 seconds; missing ack or stale heartbeat is
-  reclaimed and respawned. Caps include design and staging; the
-  dispatcher lists ready refill beyond spawned builders. Latest
-  exact-head verdict drives action (PASS none, FAIL builder fix).
-  Dispatcher and watchdog reporting is exception-only: silent when
-  unchanged, halts and reclaims always report.
+Dispatcher 5 min, hard finish box, quota halt below 500 API requests;
+writes runtime/next_spawn.json atomically, coordinator spawns natively
+(polling, no webhook/spawn-hook; mailbox wake-up hint only, verified
+via GitHub API). Watchdog 60s: ack within 60s, heartbeat within 180s,
+else reclaim+respawn. Caps include design/staging; ready refill
+listed; latest exact-head verdict drives action (PASS none, FAIL fix).
+Reporting exception-only: silent when unchanged, halts/reclaims report.
 EOF_AGENTS
 
 cat <<'EOF_PHPUNIT' > phpunit.xml.dist
@@ -2302,6 +2261,114 @@ class TestPlugin(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 EOF_TPL_TEST
+
+cat <<'EOF_SKILL_CONTRACT' > skills/contract-proof/SKILL.md
+# Skill: contract-proof (load on demand)
+
+Use for every issue/PR. Spec Kit gives constitution/spec/plan/tasks;
+this factory exceeds markdown honour with CI-enforced proof.
+
+1. Spec: specs/SPEC-<issue>.md with Risk, Contract clauses, Plan,
+   Tasks, Evidence table, Metrics. Ambiguity is marked
+   [NEEDS CLARIFICATION: question] and blocks merge until resolved.
+2. Clauses: requires/ensures (+invariants/forbidden/failure with
+   rollback when high risk). Adapted from Rattle contracts principle:
+   clauses are evidence goals; PR blocks unless each is proved.
+3. Evidence: test:<path>::<fn> (must exist), ci:<check>, probe:<name>.
+4. Validate: python3 scripts/factory/check_contract.py specs/SPEC-n.md
+   CI re-runs with --base; weakening/removal/evidence change needs the
+   policy-approved label. Never weaken a clause to pass.
+5. Reviewer: (a) contract correctness (right clauses, risk tier,
+   forbidden/failure), then (b) exact-head proof. PASS needs both.
+6. Test-first: red test before code; scripts/new_slice enforces it.
+EOF_SKILL_CONTRACT
+
+cat <<'EOF_SKILL_SECURITY' > skills/security-review/SKILL.md
+# Skill: security-review (load on demand)
+
+Use for protected paths, guardrails, workflows, auth, payments.
+
+- Bypass classes, each with its own regression test: scan scope
+  (whole tree), extensionless/odd/case-variant suffixes, NUL/binary
+  prefix, symlinked files/dirs with cycle guard, secret syntax forms
+  (dot/bracket/spaced, any case, allowlist must not leak lookalikes),
+  naming variants (verb/noun/plural/camelCase, canonical provider
+  shapes), per-pattern assertions, prose false-positive safety.
+- Workflows: SHA-pin actions, persist-credentials false, minimal
+  permissions, no template injection (env, not inline expressions),
+  no pull_request_target with untrusted code, zizmor clean.
+- Secrets by name only; values never in code, logs, argv, or chat.
+- Convergence bar and documented limits: see AGENTS.md. State the
+  bar applied in the verdict; never weaken a gate to force green.
+EOF_SKILL_SECURITY
+
+cat <<'EOF_INSTR_PHP' > .github/instructions/php.instructions.md
+---
+applyTo: "wp-content/**/*.php"
+---
+# PHP / WordPress path instructions
+- Nonce + capability before any state change; sanitize + unslash input.
+- Escape all output; $wpdb->prepare() for every query; WPCS clean.
+- Plugin needs specs/SPEC-<issue>.md + test (check_plugin_contract.py).
+- Start from templates/plugin + templates/domain; test-first.
+EOF_INSTR_PHP
+
+cat <<'EOF_INSTR_WF' > .github/instructions/workflows.instructions.md
+---
+applyTo: ".github/workflows/*.yml"
+---
+# Workflow path instructions
+- SHA-pin actions, persist-credentials: false, minimal permissions.
+- Secrets by name only; env for expressions, never inline injection.
+- No pull_request_target with untrusted checkout; zizmor clean.
+- Deploy only test2.blackbyte.net; named rollback: revert the PR
+  (removes workflow) or redeploy previous main; smoke after deploy.
+- Protected path: policy-approved label + extra security review.
+EOF_INSTR_WF
+
+cat <<'EOF_ISSUE_TPL' > .github/ISSUE_TEMPLATE/slice.yml
+name: Slice (story is the contract)
+description: User story as contract; builder executes, cannot reinterpret.
+title: "[slice] "
+labels: []
+body:
+  - type: dropdown
+    id: risk
+    attributes:
+      label: Risk tier
+      description: Low = short contract + one reviewer. Medium adds property tests. High adds hidden/mutation + security reviewer + policy-approved.
+      options: [low, medium, high]
+    validations: {required: true}
+  - type: textarea
+    id: contract
+    attributes:
+      label: Contract clauses
+      description: "requires-1 / ensures-1 / forbidden-1 (high adds invariants + failure with rollback). Ambiguity: [NEEDS CLARIFICATION: question] blocks the ready label."
+      placeholder: |
+        - requires-1: WHEN ..., the system SHALL ...
+        - ensures-1: WHEN ..., the system SHALL ...
+        - forbidden-1: The system SHALL NOT ...
+    validations: {required: true}
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance (EARS)
+      placeholder: "WHEN <trigger>, the system SHALL <behaviour>"
+    validations: {required: true}
+  - type: input
+    id: paths
+    attributes:
+      label: Paths
+      description: "Declared paths for the dispatcher overlap guard."
+      placeholder: "Paths: wp-content/plugins/example-x, tests/test_example_x.py"
+    validations: {required: true}
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence plan
+      description: "test:<path>, ci:<check>, or probe:<name> per clause. UNKNOWN never PASS."
+    validations: {required: true}
+EOF_ISSUE_TPL
 
 # Optional GitHub labels: only when explicitly requested AND gh is already
 # authenticated. This script never creates a repository or pushes.
