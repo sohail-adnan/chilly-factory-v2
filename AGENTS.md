@@ -65,6 +65,10 @@ green <0.30 low auto-approve eligible, yellow medium reviewer
 pool, red >=0.80/critical high security + Sohail. Unknown blocks
 auto-approve; 10% low sampled by deterministic hash.
 
+STRIDE: high/medium specs carry trust boundaries + S/T/R/I/D/E
+rows (threat, OWASP, mitigation, evidence, residual); validator
+fails missing rows, N/A needs reason; low short checklist.
+
 ## OWASP baseline
 ASVS L1 all stories, L2 auth/payment/wallet/supplier/reseller,
 selected L3 payment/provisioning only. Policy as code:
