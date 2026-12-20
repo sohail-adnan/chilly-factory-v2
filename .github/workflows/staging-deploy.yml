@@ -1,4 +1,7 @@
 name: Staging Deploy (test2 only)
+# Rollback: revert the offending PR (removes changes) or redeploy
+# previous main via workflow_dispatch; then smoke must pass again.
+# Traceability: issue -> spec -> PR -> this deploy -> smoke job.
 "on":
   push:
     branches: [main]
