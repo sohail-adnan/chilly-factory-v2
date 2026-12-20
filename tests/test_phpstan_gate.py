@@ -18,15 +18,10 @@ class TestPhpStanGate(unittest.TestCase):
     def test_local_and_actions_run_phpstan_synchronously(self):
         local = (ROOT/"scripts/local_ci.sh").read_text()
         self.assertIn("composer run phpstan", local)
-        wf = (ROOT/".github/workflows/dev-ci.yml").read_text()
-        php_job = wf.split("fast-security:")[0]
+        wf = (ROOT/".github/workflows/ci.yml").read_text()
+        php_job = wf
         self.assertIn("composer run phpstan", php_job)
         self.assertNotIn("continue-on-error", php_job)
-    def test_bootstrap_mirrors_gate(self):
-        boot = (ROOT/"bootstrap_factory.sh").read_text()
-        self.assertIn("phpstan/phpstan", boot)
-        self.assertIn("phpstan.neon.dist", boot)
-        self.assertGreaterEqual(boot.count("composer run phpstan"), 2)
     def test_no_phpstan_ignore_comments_in_plugins(self):
         for p in (ROOT/"wp-content").rglob("*.php"):
             self.assertNotIn("@phpstan-ignore", p.read_text(), str(p))

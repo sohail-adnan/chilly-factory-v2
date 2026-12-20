@@ -8,7 +8,7 @@ Weakening a clause vs --base needs --policy-approved. Fail closed.
 """
 import argparse, pathlib, re, sys
 CLAUSE = re.compile(r"^- ((?:requires|ensures|invariants|forbidden|failure)-\d+): ([^\n]+)$", re.M)
-CI_CHECKS={"php-wpcs-and-unit","fast-security","playwright-e2e","publish-dashboard"}
+CI_CHECKS={"php-wpcs-and-unit","fast-security","playwright-e2e","gates"}
 PROBES={"secret-scan","reviewer","reviewer-contract-correctness","reviewer-exact-head","playwright"}
 HIGH_WORDS=("payment","login","supplier","security","auth","secret","checkout","provisioning","provider","pricing","credential","password","protected","scripts/factory",".github/workflows","agents.md")
 EVID = re.compile(r"^\|\s*([a-z]+-\d+)\s*\|\s*(test|ci|probe):([^\s|]+)\s*\|", re.M)
