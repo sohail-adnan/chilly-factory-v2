@@ -125,6 +125,18 @@ Reviewer cannot edit gates in the same PR they review; gate changes
 need a separate PR and independent review. Self-tests are blind:
 deterministic gates and independent tests decide, not worker claims.
 
+## Coordinator routing (bottleneck rules)
+Risk score routes: green low auto-approve by rule after CI+contract
+(smoke eligibility post-merge), yellow one adversarial reviewer from
+reviewer pool with claim lease + SLA escalate, red security + Sohail.
+Reviewer reads contract + diff summary first. PR cap 100-300 lines.
+merge queue if GitHub offers it, else auto-merge gate serialises.
+Queue source of truth: GitHub issues/labels + state file; pull-based
+claim lease with fencing attempt, heartbeat, watchdog reclaim,
+dead-letter after 3 attempts, idempotent completion, circuit breaker
+on failure spike, no agent mesh, dispatcher stateless/replaceable,
+exception-only reporting. Hidden/mutation tests high-risk only.
+
 ## Dispatcher and watchdog
 Dispatcher 5 min, hard finish box, quota halt below 500 API requests;
 writes runtime/next_spawn.json atomically, coordinator spawns natively
