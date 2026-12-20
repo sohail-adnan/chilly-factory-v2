@@ -59,6 +59,23 @@ jobs:
               python3 scripts/factory/check_contract.py "$s" $POLICY
             fi
           done
+      - name: Risk score (policy from base branch)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -qx 'policy/risk-policy.yml'; then
+            case ",$PR_LABELS," in *,policy-approved,*) ;; *) echo "risk policy change needs policy-approved label"; exit 1 ;; esac
+          fi
+          git show "$BASE_SHA:policy/risk-policy.yml" > /tmp/base-risk-policy.yml 2>/dev/null || cp policy/risk-policy.yml /tmp/base-risk-policy.yml
+          FILES=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" | paste -sd, -)
+          ADD=$(git diff --shortstat "$BASE_SHA" "$HEAD_SHA" | grep -oE '[0-9]+ insertion' | grep -oE '[0-9]+' || echo 0)
+          DEL=$(git diff --shortstat "$BASE_SHA" "$HEAD_SHA" | grep -oE '[0-9]+ deletion' | grep -oE '[0-9]+' || echo 0)
+          TESTS=""; echo "$FILES" | grep -q 'tests/' && TESTS="--tests-changed"
+          python3 scripts/factory/risk_score.py --policy /tmp/base-risk-policy.yml --files "$FILES" --additions "${ADD:-0}" --deletions "${DEL:-0}" $TESTS --sample-key "$PR_NUMBER"
       - name: PHP lint, WPCS, unit tests
         run: |
           if [ -d wp-content ]; then
