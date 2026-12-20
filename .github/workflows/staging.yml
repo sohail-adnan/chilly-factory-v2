@@ -1,0 +1,28 @@
+name: Staging test2
+on:
+  push: {branches: [main]}
+  workflow_dispatch:
+permissions: {contents: read}
+concurrency: {group: test2-staging, cancel-in-progress: false}
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - name: Guard secrets present (names only)
+        env: {H: "${{ secrets.TEST2_FTP_HOST }}"}
+        run: |
+          if [ -z "$H" ]; then echo "::error::TEST2 secrets missing - deploy BLOCKED, not Done"; exit 1; fi
+      - name: FTPS upload plugins
+        env:
+          FTP_HOST: ${{ secrets.TEST2_FTP_HOST }}
+          FTP_USER: ${{ secrets.TEST2_FTP_USERNAME }}
+          FTP_PASS: ${{ secrets.TEST2_FTP_PASSWORD }}
+          FTP_DIR: ${{ secrets.TEST2_FTP_SERVER_DIR }}
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq lftp >/dev/null
+          lftp -c "set ftp:ssl-force true; set ssl:verify-certificate no; open -u $FTP_USER,$FTP_PASS $FTP_HOST; mirror -R wp-content/plugins $FTP_DIR/wp-content/plugins"
+      - name: Smoke
+        env: {U: "${{ secrets.TEST2_URL }}"}
+        run: curl -fsS "$U/?lean_health=1" | grep -q "lean-ok schema=1"

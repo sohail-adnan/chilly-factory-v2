@@ -1,0 +1,7 @@
+name: Story contract
+description: Contract-based story (EARS)
+body:
+  - type: textarea
+    id: contract
+    attributes: {label: Contract, description: "EARS acceptance, declared areas, forbidden, failure behaviour, binary risk standard/high"}
+    validations: {required: true}
