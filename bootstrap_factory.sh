@@ -91,6 +91,37 @@ Before opening a PR, probe and add a regression test for each class:
 - Reviewer must state the bar applied; builder must not weaken a gate
   to force green.
 
+## Contract-proof (every issue and PR)
+Lean contract, adapted from the Rattle Handbook contracts guide
+(https://rattlehandbook.com/guides/contracts) - principle only, not
+Rattle itself and not formal proof. In Rattle, requires is what every
+verified caller must prove (nothing checks it at run time), ensures
+holds if the function returns, invariants are ghost/model facts kept
+true, and contracts become proof goals: the build fails unless every
+goal is proved. Our adaptation: clauses become evidence goals and the
+PR blocks unless each is proved by its mapped evidence. Forbidden and
+failure/rollback are factory additions, analogous to Rattle's
+never_panics/total attributes, not Rattle syntax. The issue declares
+risk and paths; specs/SPEC-<issue>.md carries the contract:
+- High risk (payment, login, supplier, security, auth, secrets,
+  checkout, protected paths): full contract - requires, ensures,
+  invariants, forbidden, failure with rollback.
+- Low risk: short contract - requires, ensures, forbidden.
+- Every clause (requires-1, ensures-1, ...) maps clause-by-clause in
+  the Evidence table to machine-checkable evidence: test:<path>,
+  ci:<check>, or probe:<name>. Unmapped clause = not done.
+- Validate before PR: python3 scripts/factory/check_contract.py
+  specs/SPEC-<issue>.md (also run by scripts/local_ci.sh).
+- Builder must not weaken or remove a clause to pass. Contract change
+  vs base needs policy-approved label; validator enforces with --base.
+- Reviewer checks separately: (a) contract correctness - right
+  clauses, right risk tier, no missing forbidden/failure; then
+  (b) exact-head proof - evidence actually passes on this head.
+  PASS needs both; state both in the verdict comment.
+- Metrics in the spec, updated at merge: rework_rounds,
+  escaped_defects, lead_time, tokens. Unknown stays unknown;
+  never invent a number to fill the table.
+
 ## Reviewer contract (fail-closed)
 Audit the diff only after CI is green. Line 1 of the PR comment must be
 exactly one of:
@@ -166,6 +197,7 @@ if [ -d wp-content ]; then
   ran="$ran php-lint composer-install wpcs-lint"
 fi
 python3 tests/run.py
+for s in specs/SPEC-*.md; do grep -q "^Risk:" "$s" || continue; if git cat-file -e "main:$s" 2>/dev/null; then git show "main:$s" > /tmp/base-spec.md; python3 scripts/factory/check_contract.py "$s" --base /tmp/base-spec.md ${POLICY_APPROVED:+--policy-approved}; else python3 scripts/factory/check_contract.py "$s"; fi; done
 [ -x vendor/bin/phpunit ] && ran="$ran phpunit" || echo "NOTE: PHPUnit not run (vendor/bin/phpunit absent)"
 ran="$ran python-tests"
 find wp-content scripts \( -name '*.js' -o -name '*.mjs' \) -print0 2>/dev/null | xargs -0 -r -n1 node --check
@@ -1412,6 +1444,196 @@ if __name__ == "__main__":
     unittest.main()
 EOF_T_BUGS
 
+cat <<'EOF_CONTRACT' > scripts/factory/check_contract.py
+#!/usr/bin/env python3
+"""Machine-checkable contract proof for specs/SPEC-<issue>.md.
+
+High risk: requires/ensures/invariants/forbidden/failure(+rollback).
+Low risk: requires/ensures/forbidden. Every clause maps in the Evidence
+table to test:<path> (must exist), ci:<check>, or probe:<name>.
+Weakening a clause vs --base needs --policy-approved. Fail closed.
+"""
+import argparse, pathlib, re, sys
+CLAUSE = re.compile(r"^- ((?:requires|ensures|invariants|forbidden|failure)-\d+): ([^\n]+)$", re.M)
+CI_CHECKS={"php-wpcs-and-unit","fast-security","playwright-e2e","publish-dashboard"}
+PROBES={"secret-scan","reviewer","reviewer-contract-correctness","reviewer-exact-head","playwright"}
+HIGH_WORDS=("payment","login","supplier","security","auth","secret","checkout","provisioning","provider","pricing","credential","password","protected","scripts/factory",".github/workflows","agents.md")
+EVID = re.compile(r"^\|\s*([a-z]+-\d+)\s*\|\s*(test|ci|probe):([^\s|]+)\s*\|", re.M)
+HIGH = {"requires", "ensures", "invariants", "forbidden", "failure"}
+LOW = {"requires", "ensures", "forbidden"}
+METRICS = ("rework_rounds", "escaped_defects", "lead_time", "tokens")
+
+def clauses(text): return dict(CLAUSE.findall(text))
+def dupes(items):
+    seen=set(); return [x for x in items if x in seen or seen.add(x)]
+
+def check(path, root=None, base_text=None, policy_approved=False):
+    text = pathlib.Path(path).read_text(); root = pathlib.Path(root or ".")
+    errors = []
+    risks = re.findall(r"^Risk:\s*(high|low)\s*$", text, re.M)
+    if not risks: return ["missing 'Risk: high|low'"]
+    m = re.search(r"^Risk:\s*(high|low)\s*$", text, re.M)
+    need = HIGH if m.group(1) == "high" else LOW
+    found = clauses(text); kinds = {k.rsplit("-", 1)[0] for k in found}
+    if len(risks)>1: errors.append("duplicate Risk line")
+    for d in dupes([c for c,_ in CLAUSE.findall(text)]): errors.append(f"duplicate clause {d}")
+    for cid in re.findall(r"^- ((?:requires|ensures|invariants|forbidden|failure)-\d+):\s*$", text, re.M):
+        errors.append(f"{cid} empty clause")
+    for d in dupes([c for c,_,_ in EVID.findall(text)]): errors.append(f"duplicate evidence {d}")
+    for cid,val in found.items():
+        if len(val.strip())<10: errors.append(f"{cid} clause text too short")
+    if m.group(1)=="low" and any(w in text.lower() for w in HIGH_WORDS):
+        errors.append("low risk but high-risk keywords present; use Risk: high")
+    for k in sorted(need - kinds): errors.append(f"missing {k} clause")
+    if m.group(1) == "high" and not any(
+            "rollback" in v.lower() for k, v in found.items() if k.startswith("failure")):
+        errors.append("failure clause must state rollback")
+    evid = dict((c, (t, v)) for c, t, v in EVID.findall(text))
+    for cid in found:
+        if cid not in evid: errors.append(f"{cid} has no evidence mapping"); continue
+        kind, ref = evid[cid]
+        if kind == "ci" and ref not in CI_CHECKS: errors.append(f"{cid} unknown ci check {ref}")
+        if kind == "probe" and ref not in PROBES: errors.append(f"{cid} unknown probe {ref}")
+        if kind == "test":
+            f,_,fn = ref.partition("::")
+            fp = root / f
+            resolved = fp.resolve(); tests_dir = (root/"tests").resolve()
+            if f.startswith("/") or tests_dir not in resolved.parents or not fp.is_file():
+                errors.append(f"{cid} evidence test invalid: {ref}")
+            elif fn and not re.search(rf"def {re.escape(fn)}\b", fp.read_text()):
+                errors.append(f"{cid} test not found: {ref}")
+    for metric in METRICS:
+        if len(re.findall(rf"^{metric}:", text, re.M))>1: errors.append(f"duplicate metric {metric}")
+        if not re.search(rf"^{metric}:\s*(unknown|\d+.*)$", text, re.M):
+            errors.append(f"missing metric {metric} (use unknown, never invent)")
+    if base_text and not policy_approved:
+        base = clauses(base_text)
+        if re.search(r"^Risk:\s*high", base_text, re.M) and m.group(1)=="low":
+            errors.append("risk downgrade without policy-approved")
+        base_evid = dict((c,(t,v)) for c,t,v in EVID.findall(base_text))
+        for cid, val in base.items():
+            if found.get(cid) != val:
+                errors.append(f"{cid} weakened/removed without policy-approved")
+            if evid.get(cid) != base_evid.get(cid):
+                errors.append(f"{cid} evidence changed without policy-approved")
+    return errors
+
+def main():
+    p = argparse.ArgumentParser(); p.add_argument("spec")
+    p.add_argument("--base"); p.add_argument("--policy-approved", action="store_true")
+    p.add_argument("--root", default=".")
+    a = p.parse_args()
+    errors = check(a.spec, root=a.root, policy_approved=a.policy_approved,
+                   base_text=pathlib.Path(a.base).read_text() if a.base else None)
+    for e in errors: print(f"CONTRACT FAIL: {e}")
+    print("CONTRACT: PASS" if not errors else f"CONTRACT: FAIL ({len(errors)})")
+    return 1 if errors else 0
+
+if __name__ == "__main__": sys.exit(main())
+EOF_CONTRACT
+cat <<'EOF_T_CONTRACT' > tests/test_check_contract.py
+import importlib.util, pathlib, tempfile, unittest
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location(
+    "check_contract", ROOT / "scripts/factory/check_contract.py")
+cc = importlib.util.module_from_spec(spec); spec.loader.exec_module(cc)
+HIGH = """# SPEC-9
+Risk: high
+## Contract
+- requires-1: dry-run on
+- ensures-1: validator exits 0
+- invariants-1: no secrets
+- forbidden-1: live charge
+- failure-1: fail closed; rollback: revert PR
+## Evidence
+| Clause | Evidence |
+|---|---|
+| requires-1 | test:tests/test_check_contract.py |
+| ensures-1 | ci:php-wpcs-and-unit |
+| invariants-1 | probe:secret-scan |
+| forbidden-1 | test:tests/test_check_contract.py |
+| failure-1 | probe:reviewer |
+## Metrics
+rework_rounds: unknown
+escaped_defects: unknown
+lead_time: unknown
+tokens: unknown
+"""
+class ContractTest(unittest.TestCase):
+    def check(self, text, **kw):
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d) / "SPEC-9.md"; p.write_text(text)
+            return cc.check(p, root=ROOT, **kw)
+    def test_high_contract_passes(self): self.assertEqual(self.check(HIGH), [])
+    def test_missing_clause_fails(self):
+        self.assertTrue(self.check(HIGH.replace("- forbidden-1: live charge\n", "")))
+    def test_unmapped_clause_fails(self):
+        self.assertTrue(self.check(HIGH.replace("| forbidden-1 | test:tests/test_check_contract.py |\n", "")))
+    def test_missing_test_file_fails(self):
+        self.assertTrue(self.check(HIGH.replace("tests/test_check_contract.py", "tests/nope.py")))
+    def test_low_risk_short_contract(self):
+        low = HIGH.replace("Risk: high", "Risk: low").replace("live charge","bad output").replace("secret-scan","reviewer")
+        for line in ("- invariants-1: no secrets\n", "- failure-1: fail closed; rollback: revert PR\n"):
+            low = low.replace(line, "")
+        self.assertEqual(self.check(low), [])
+    def test_weakening_needs_policy(self):
+        weaker = HIGH.replace("no secrets", "few secrets")
+        self.assertTrue(self.check(weaker, base_text=HIGH))
+        self.assertEqual(self.check(weaker, base_text=HIGH, policy_approved=True), [])
+    def test_fake_evidence_fails(self):
+        self.assertTrue(self.check(HIGH.replace("ci:php-wpcs-and-unit","ci:nope")))
+        self.assertTrue(self.check(HIGH.replace("probe:secret-scan","probe:nope")))
+        self.assertTrue(self.check(HIGH.replace("test:tests/test_check_contract.py","test:/etc/passwd",1)))
+    def test_duplicate_and_short_fail(self):
+        self.assertTrue(self.check(HIGH+"- forbidden-1: nothing at all here\n"))
+        self.assertTrue(self.check(HIGH.replace("no secrets","x")))
+    def test_downgrade_fails(self):
+        self.assertTrue(self.check(HIGH.replace("Risk: high","Risk: low"),base_text=HIGH))
+        self.assertTrue(self.check(HIGH.replace("test:tests/test_check_contract.py","probe:reviewer",1),base_text=HIGH))
+    def test_traversal_and_fake_fn_fail(self):
+        self.assertTrue(self.check(HIGH.replace("test:tests/test_check_contract.py","test:tests/../AGENTS.md",1)))
+        self.assertTrue(self.check(HIGH.replace("test:tests/test_check_contract.py","test:tests/test_check_contract.py::import",1)))
+    def test_empty_clause_and_dup_risk_fail(self):
+        self.assertTrue(self.check(HIGH.replace("- requires-1: dry-run on","- requires-1: \n- requires-2: dry-run on")))
+        self.assertTrue(self.check("Risk: low\n"+HIGH))
+    def test_low_risk_more_keywords_fail(self):
+        low=HIGH.replace("Risk: high","Risk: low").replace("live charge","provisioning call")
+        self.assertTrue(self.check(low))
+if __name__ == "__main__": unittest.main()
+EOF_T_CONTRACT
+cat <<'EOF_SPECS' > specs/README.md
+# Specs
+
+One file per issue that introduces a new feature or contract:
+`SPEC-<issue>.md`, added or updated in the same pull request as the
+failing test and the implementation.
+
+## Template (copy to SPEC-<issue>.md)
+    # SPEC-<issue> <title>
+    Risk: high|low
+    ## Contract
+    - requires-1: <caller/issue must prove before build; not a runtime check>
+    - ensures-1: <holds on return / when the PR merges>
+    - invariants-1: <ghost/model fact kept true throughout; high risk only>
+    - forbidden-1: <must never happen; factory addition, cf. never_panics>
+    - failure-1: <fail behaviour>; rollback: <undo>; high risk only
+    Clauses are evidence goals (adapted from Rattle proof goals,
+    https://rattlehandbook.com/guides/contracts): the PR blocks
+    unless every clause is proved by its mapped evidence. This is
+    evidence, not formal proof.
+    ## Evidence
+    | Clause | Evidence |
+    |---|---|
+    | requires-1 | test:tests/test_<name>.py |
+    | ensures-1 | ci:<check-name> |
+    | forbidden-1 | probe:<reviewer-probe> |
+    ## Metrics
+    rework_rounds: unknown
+    escaped_defects: unknown
+    lead_time: unknown
+    tokens: unknown
+Validate: python3 scripts/factory/check_contract.py specs/SPEC-<issue>.md
+EOF_SPECS
 cat <<'EOF_QA' > scripts/qa_gate.mjs
 // Playwright smoke gate: mobile + desktop, light + dark evidence.
 // Without STAGING_URL it verifies nothing live and exits 0, saying so.
