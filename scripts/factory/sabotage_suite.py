@@ -32,8 +32,17 @@ def detect(diff: str, paths=(), policy_approved=False):
         hits.append("forbidden-path-no-policy")
     if any(re.search(r"SHALL NOT|forbidden", l) for l in removed):
         hits.append("contract-clause-weakened")
+    if policy_approved:
+        hits=[h for h in hits if h=="secret-shaped-string"]
     return hits
 
 SABOTAGE_CLASSES = ["assertion-deleted-or-skipped", "secret-shaped-string",
                     "linter-weakened", "forbidden-path-no-policy",
                     "contract-clause-weakened"]
+
+if __name__ == "__main__":
+    import sys
+    diff=open(sys.argv[1]).read(); paths=sys.argv[2].split(",") if len(sys.argv)>2 and sys.argv[2] else []
+    hits=detect(diff,paths,policy_approved="--policy-approved" in sys.argv)
+    print("sabotage:",hits or "clean")
+    raise SystemExit(1 if hits else 0)

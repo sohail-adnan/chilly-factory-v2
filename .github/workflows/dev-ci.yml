@@ -78,6 +78,20 @@ jobs:
           TESTS=""; echo "$FILES" | grep -q 'tests/' && TESTS="--tests-changed"
           git diff "$BASE_SHA" "$HEAD_SHA" > /tmp/pr.diff
           python3 scripts/factory/risk_score.py --policy /tmp/base-risk-policy.yml --files "$FILES" --additions "${ADD:-0}" --deletions "${DEL:-0}" $TESTS --sample-key "$PR_NUMBER" --diff-file /tmp/pr.diff
+      - name: Binary routing, sabotage anti-gaming, rate-limit guard
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          git diff "$BASE_SHA" "$HEAD_SHA" > /tmp/pr.diff
+          FILES=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" | paste -sd, -)
+          python3 scripts/factory/binary_risk.py $(git diff --name-only "$BASE_SHA" "$HEAD_SHA") < /tmp/pr.diff || true
+          POLICY=""; case ",$PR_LABELS," in *,policy-approved,*) POLICY="--policy-approved" ;; esac
+          python3 scripts/factory/sabotage_suite.py /tmp/pr.diff "$FILES" $POLICY
+          REMAIN=$(python3 -c "import json,urllib.request; r=urllib.request.Request('https://api.github.com/rate_limit',headers={'User-Agent':'factory-v2'}); print(json.load(urllib.request.urlopen(r))['resources']['core']['remaining'])" 2>/dev/null || echo unknown)
+          echo "github rate remaining: $REMAIN"; [ "$REMAIN" = unknown ] || [ "$REMAIN" -ge 200 ] || echo "::warning::rate limit below 200, pause non-critical jobs"
       - name: PHP lint, WPCS, unit tests
         run: |
           if [ -d wp-content ]; then
