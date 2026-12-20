@@ -44,6 +44,21 @@
   provider access (owner + coordinator only).
 - pull_request_target with untrusted checkout; weaken a gate for green.
 
+## Risk-tiered lean governance (gate budget)
+The story is the contract: issue template carries clauses, EARS
+acceptance, Paths, and risk tier; builder executes, cannot reinterpret.
+[NEEDS CLARIFICATION: question] blocks the ready label.
+- Low risk: short contract (requires/ensures/forbidden + EARS),
+  generator (new_slice) + local CI + CI + one reviewer only.
+- Medium risk: low plus property tests.
+- High risk: medium plus hidden/mutation tests where feasible,
+  security reviewer, and policy-approved label. Nothing else escalates.
+- Gate budget: no gate without a measured defect it prevents; gates
+  are deterministic, automatic, under about 2 minutes. Review gates
+  on evidence: if a gate's queue or rework cost exceeds the defect
+  cost it prevents, cut it or automate it. Governance must never slow
+  fast agents more than the defects it stops.
+
 ## Capacity caps
 Active 9, build 3, validation 3, ready queue 6, design 2, staging 2.
 Builders never claim overlapping paths (dispatcher `Paths:` guard).
