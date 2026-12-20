@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Example Hello V2
  * Description: Factory V2 deploy, smoke and stateful rollback proof. Downgrade-on-load schema migration.
- * Version: 1.2.0
+ * Version: 1.3.0
  * Text Domain: example-hello-v2
  *
  * @package example_hello_v2
@@ -50,7 +50,7 @@ add_action( 'plugins_loaded', 'example_hello_v2_migrate' );
 function example_hello_v2_marker(): string {
 	$stored = (int) get_option( 'example_hello_v2_schema_version', 0 );
 	$marker = get_option( 'example_hello_v2_marker', '' ) ? 'present' : 'absent';
-	return '<p class="v2-hello" data-v2-hello="1"'
+	return '<p class="v2-hello v2-card" data-v2-hello="1"'
 		. ' data-code-version="' . esc_attr( (string) EXAMPLE_HELLO_V2_SCHEMA_VERSION ) . '"'
 		. ' data-stored-version="' . esc_attr( (string) $stored ) . '"'
 		. ' data-marker="' . esc_attr( $marker ) . '">'
@@ -72,7 +72,20 @@ add_action( 'wp_footer', 'example_hello_v2_footer' );
  */
 function example_hello_v2_header(): void {
 	if ( ! headers_sent() ) {
-		header( 'X-V2-Hello: example-hello-v2/1.2.0' );
+		header( 'X-V2-Hello: example-hello-v2/1.3.0' );
 	}
 }
 add_action( 'send_headers', 'example_hello_v2_header' );
+
+/**
+ * Enqueue the design-token stylesheet (SPEC-73, style only).
+ */
+function example_hello_v2_enqueue_tokens(): void {
+	wp_enqueue_style(
+		'example-hello-v2-tokens',
+		plugins_url( 'assets/design-tokens.css', __FILE__ ),
+		array(),
+		'1.3.0'
+	);
+}
+add_action( 'wp_enqueue_scripts', 'example_hello_v2_enqueue_tokens' );
