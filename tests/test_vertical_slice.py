@@ -1,4 +1,4 @@
-"""Vertical slice downgrade-on-load contract tests (SPEC-63)."""
+"""Vertical slice downgrade-on-load contract tests (SPEC-63, rollback proof)."""
 import unittest
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,6 +16,6 @@ class TestVerticalSlice(unittest.TestCase):
         t = SMOKE.read_text()
         self.assertIn("schema mismatch/unknown", t)
         self.assertIn("data-v2-hello", t)
-        self.assertIn("EXAMPLE_HELLO_V2_SCHEMA_VERSION', 2", PLUGIN.read_text())
+        self.assertIn("EXAMPLE_HELLO_V2_SCHEMA_VERSION', 1", PLUGIN.read_text())
 if __name__ == "__main__":
     unittest.main()

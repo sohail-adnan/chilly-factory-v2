@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Example Hello V2
  * Description: Factory V2 deploy, smoke and stateful rollback proof. Downgrade-on-load schema migration.
- * Version: 1.2.0
+ * Version: 1.1.0
  * Text Domain: example-hello-v2
  *
  * @package example_hello_v2
@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'EXAMPLE_HELLO_V2_SCHEMA_VERSION', 2 );
+define( 'EXAMPLE_HELLO_V2_SCHEMA_VERSION', 1 );
 
 /**
  * Migrate stored schema to the code schema, forward or reverse.
@@ -65,7 +65,7 @@ add_action( 'wp_footer', 'example_hello_v2_footer' );
  */
 function example_hello_v2_header() {
 	if ( ! headers_sent() ) {
-		header( 'X-V2-Hello: example-hello-v2/1.2.0' );
+		header( 'X-V2-Hello: example-hello-v2/1.1.0' );
 	}
 }
 add_action( 'send_headers', 'example_hello_v2_header' );
