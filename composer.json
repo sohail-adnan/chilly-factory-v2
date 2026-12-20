@@ -6,10 +6,13 @@
     "squizlabs/php_codesniffer": "^3.10",
     "wp-coding-standards/wpcs": "^3.1",
     "dealerdirect/phpcodesniffer-composer-installer": "^1.0",
-    "phpunit/phpunit": "^11.0"
+    "phpunit/phpunit": "^11.0",
+    "phpstan/phpstan": "2.4.0",
+    "szepeviktor/phpstan-wordpress": "2.0.5"
   },
   "scripts": {
-    "lint": "phpcs --standard=WordPress-Extra --extensions=php --ignore=vendor,node_modules wp-content/"
+    "lint": "phpcs --standard=WordPress-Extra --extensions=php --ignore=vendor,node_modules wp-content/",
+    "phpstan": "phpstan analyse --memory-limit=1G --no-progress"
   },
   "config": {
     "allow-plugins": {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Reproduce full CI locally before opening a PR. Fail fast, no credentials.
-# Mirrors .github/workflows/dev-ci.yml: TDD check, php/WPCS/unit/PHPUnit,
+# Mirrors .github/workflows/dev-ci.yml: TDD check, php/WPCS/PHPStan/unit/PHPUnit,
 # fast-security (gitleaks, semgrep, trivy, zizmor), Playwright qa_gate.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -20,7 +20,8 @@ if [ -d wp-content ]; then
   find wp-content -name '*.php' -print0 | xargs -0 -r -n1 php -l
   composer install --no-interaction --prefer-dist
   composer run lint
-  ran="$ran php-lint composer-install wpcs-lint"
+  composer run phpstan
+  ran="$ran php-lint composer-install wpcs-lint phpstan"
 fi
 python3 scripts/factory/check_plugin_contract.py
 python3 scripts/factory/check_owasp_policy.py

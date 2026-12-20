@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * AJAX search is wired end-to-end (SPEC-17); client filter is the
  * fallback. All output is escaped.
  *
- * @param array $atts Shortcode attributes; 'items' is a comma list.
+ * @param array<string, string> $atts Shortcode attributes; 'items' is a comma list.
  * @return string Escaped HTML.
  */
 function example_search_shortcode( $atts ) {
@@ -63,7 +63,7 @@ add_shortcode( 'example_search', 'example_search_shortcode' );
  * sanitised, restricted to published posts, and every result field
  * is escaped before it leaves the server.
  */
-function example_search_ajax_handler() {
+function example_search_ajax_handler(): void {
 	check_ajax_referer( 'example_search_nonce' );
 	if ( ! current_user_can( 'read' ) ) {
 		wp_send_json_error( esc_html__( 'Unauthorized.', 'example-search' ), 403 );

@@ -175,7 +175,7 @@ EOF_PHPUNIT
 cat <<'EOF_LOCALCI' > scripts/local_ci.sh
 #!/usr/bin/env bash
 # Reproduce full CI locally before opening a PR. Fail fast, no credentials.
-# Mirrors .github/workflows/dev-ci.yml: TDD check, php/WPCS/unit/PHPUnit,
+# Mirrors .github/workflows/dev-ci.yml: TDD check, php/WPCS/PHPStan/unit/PHPUnit,
 # fast-security (gitleaks, semgrep, trivy, zizmor), Playwright qa_gate.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -195,7 +195,8 @@ if [ -d wp-content ]; then
   find wp-content -name '*.php' -print0 | xargs -0 -r -n1 php -l
   composer install --no-interaction --prefer-dist
   composer run lint
-  ran="$ran php-lint composer-install wpcs-lint"
+  composer run phpstan
+  ran="$ran php-lint composer-install wpcs-lint phpstan"
 fi
 python3 scripts/factory/check_plugin_contract.py
 python3 scripts/factory/check_owasp_policy.py
@@ -243,10 +244,13 @@ cat <<'EOF_COMPOSER' > composer.json
     "squizlabs/php_codesniffer": "^3.10",
     "wp-coding-standards/wpcs": "^3.1",
     "dealerdirect/phpcodesniffer-composer-installer": "^1.0",
-    "phpunit/phpunit": "^11.0"
+    "phpunit/phpunit": "^11.0",
+    "phpstan/phpstan": "2.4.0",
+    "szepeviktor/phpstan-wordpress": "2.0.5"
   },
   "scripts": {
-    "lint": "phpcs --standard=WordPress-Extra --extensions=php --ignore=vendor,node_modules wp-content/"
+    "lint": "phpcs --standard=WordPress-Extra --extensions=php --ignore=vendor,node_modules wp-content/",
+    "phpstan": "phpstan analyse --memory-limit=1G --no-progress"
   },
   "config": {
     "allow-plugins": {
@@ -255,6 +259,15 @@ cat <<'EOF_COMPOSER' > composer.json
   }
 }
 EOF_COMPOSER
+
+cat <<'EOF_PHPSTAN' > phpstan.neon.dist
+includes:
+    - vendor/szepeviktor/phpstan-wordpress/extension.neon
+parameters:
+    level: 6
+    paths:
+        - wp-content
+EOF_PHPSTAN
 
 cat <<'EOF_PACKAGE' > package.json
 {
@@ -379,13 +392,27 @@ jobs:
           ADD=$(git diff --shortstat "$BASE_SHA" "$HEAD_SHA" | grep -oE '[0-9]+ insertion' | grep -oE '[0-9]+' || echo 0)
           DEL=$(git diff --shortstat "$BASE_SHA" "$HEAD_SHA" | grep -oE '[0-9]+ deletion' | grep -oE '[0-9]+' || echo 0)
           TESTS=""; echo "$FILES" | grep -q 'tests/' && TESTS="--tests-changed"
-          python3 scripts/factory/risk_score.py --policy /tmp/base-risk-policy.yml --files "$FILES" --additions "${ADD:-0}" --deletions "${DEL:-0}" $TESTS --sample-key "$PR_NUMBER"
-      - name: PHP lint, WPCS, unit tests
+          git diff "$BASE_SHA" "$HEAD_SHA" > /tmp/pr.diff
+          python3 scripts/factory/risk_score.py --policy /tmp/base-risk-policy.yml --files "$FILES" --additions "${ADD:-0}" --deletions "${DEL:-0}" $TESTS --sample-key "$PR_NUMBER" --diff-file /tmp/pr.diff
+      - name: Binary routing advisory, sabotage anti-gaming from base
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          git diff "$BASE_SHA" "$HEAD_SHA" > /tmp/pr.diff
+          FILES=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" | paste -sd, -)
+          echo "binary route (advisory, reviewer routing):"; mapfile -d "" -t F < <(git diff --name-only -z "$BASE_SHA" "$HEAD_SHA"); python3 scripts/factory/binary_risk.py "${F[@]}" < /tmp/pr.diff
+          POLICY=""; case ",$PR_LABELS," in *,policy-approved,*) POLICY="--policy-approved" ;; esac
+          git show "$BASE_SHA:scripts/factory/sabotage_suite.py" > /tmp/base_sabotage.py 2>/dev/null || cp scripts/factory/sabotage_suite.py /tmp/base_sabotage.py; grep -q __main__ /tmp/base_sabotage.py || { echo "base detector has no CLI (first introduction, head detector + policy + security review)"; cp scripts/factory/sabotage_suite.py /tmp/base_sabotage.py; }; python3 /tmp/base_sabotage.py /tmp/pr.diff "$FILES" $POLICY
+      - name: PHP lint, WPCS, PHPStan, unit tests
         run: |
           if [ -d wp-content ]; then
             find wp-content -name '*.php' -print0 | xargs -0 -r -n1 php -l
             composer install --no-interaction --prefer-dist
             composer run lint
+            composer run phpstan
           fi
           python3 scripts/factory/check_plugin_contract.py
           python3 scripts/factory/check_owasp_policy.py
@@ -430,7 +457,7 @@ jobs:
           STAGING_URL: ${{ secrets.STAGING_URL }}
         run: |
           npm install --no-save playwright@1.49.0
-          node scripts/qa_gate.mjs
+          UI_CHANGED=1 node scripts/qa_gate.mjs
   publish-dashboard:
     needs: [php-wpcs-and-unit, fast-security, playwright-e2e]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
