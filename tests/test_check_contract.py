@@ -56,4 +56,13 @@ class ContractTest(unittest.TestCase):
     def test_downgrade_fails(self):
         self.assertTrue(self.check(HIGH.replace("Risk: high","Risk: low"),base_text=HIGH))
         self.assertTrue(self.check(HIGH.replace("test:tests/test_check_contract.py","probe:reviewer",1),base_text=HIGH))
+    def test_traversal_and_fake_fn_fail(self):
+        self.assertTrue(self.check(HIGH.replace("test:tests/test_check_contract.py","test:tests/../AGENTS.md",1)))
+        self.assertTrue(self.check(HIGH.replace("test:tests/test_check_contract.py","test:tests/test_check_contract.py::import",1)))
+    def test_empty_clause_and_dup_risk_fail(self):
+        self.assertTrue(self.check(HIGH.replace("- requires-1: dry-run on","- requires-1: \n- requires-2: dry-run on")))
+        self.assertTrue(self.check("Risk: low\n"+HIGH))
+    def test_low_risk_more_keywords_fail(self):
+        low=HIGH.replace("Risk: high","Risk: low").replace("live charge","provisioning call")
+        self.assertTrue(self.check(low))
 if __name__ == "__main__": unittest.main()

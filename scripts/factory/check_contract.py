@@ -10,7 +10,7 @@ import argparse, pathlib, re, sys
 CLAUSE = re.compile(r"^- ((?:requires|ensures|invariants|forbidden|failure)-\d+): ([^\n]+)$", re.M)
 CI_CHECKS={"php-wpcs-and-unit","fast-security","playwright-e2e","publish-dashboard"}
 PROBES={"secret-scan","reviewer","reviewer-contract-correctness","reviewer-exact-head","playwright"}
-HIGH_WORDS=("payment","login","supplier","security","auth","secret","checkout")
+HIGH_WORDS=("payment","login","supplier","security","auth","secret","checkout","provisioning","provider","pricing","credential","password","protected","scripts/factory",".github/workflows","agents.md")
 EVID = re.compile(r"^\|\s*([a-z]+-\d+)\s*\|\s*(test|ci|probe):([^\s|]+)\s*\|", re.M)
 HIGH = {"requires", "ensures", "invariants", "forbidden", "failure"}
 LOW = {"requires", "ensures", "forbidden"}
@@ -23,11 +23,15 @@ def dupes(items):
 def check(path, root=None, base_text=None, policy_approved=False):
     text = pathlib.Path(path).read_text(); root = pathlib.Path(root or ".")
     errors = []
+    risks = re.findall(r"^Risk:\s*(high|low)\s*$", text, re.M)
+    if not risks: return ["missing 'Risk: high|low'"]
     m = re.search(r"^Risk:\s*(high|low)\s*$", text, re.M)
-    if not m: return ["missing 'Risk: high|low'"]
     need = HIGH if m.group(1) == "high" else LOW
     found = clauses(text); kinds = {k.rsplit("-", 1)[0] for k in found}
+    if len(risks)>1: errors.append("duplicate Risk line")
     for d in dupes([c for c,_ in CLAUSE.findall(text)]): errors.append(f"duplicate clause {d}")
+    for cid in re.findall(r"^- ((?:requires|ensures|invariants|forbidden|failure)-\d+):\s*$", text, re.M):
+        errors.append(f"{cid} empty clause")
     for d in dupes([c for c,_,_ in EVID.findall(text)]): errors.append(f"duplicate evidence {d}")
     for cid,val in found.items():
         if len(val.strip())<10: errors.append(f"{cid} clause text too short")
@@ -46,10 +50,13 @@ def check(path, root=None, base_text=None, policy_approved=False):
         if kind == "test":
             f,_,fn = ref.partition("::")
             fp = root / f
-            if f.startswith(("/","../")) or not f.startswith("tests/") or not fp.is_file():
+            resolved = fp.resolve(); tests_dir = (root/"tests").resolve()
+            if f.startswith("/") or tests_dir not in resolved.parents or not fp.is_file():
                 errors.append(f"{cid} evidence test invalid: {ref}")
-            elif fn and fn not in fp.read_text(): errors.append(f"{cid} test not found: {ref}")
+            elif fn and not re.search(rf"def {re.escape(fn)}\b", fp.read_text()):
+                errors.append(f"{cid} test not found: {ref}")
     for metric in METRICS:
+        if len(re.findall(rf"^{metric}:", text, re.M))>1: errors.append(f"duplicate metric {metric}")
         if not re.search(rf"^{metric}:\s*(unknown|\d+.*)$", text, re.M):
             errors.append(f"missing metric {metric} (use unknown, never invent)")
     if base_text and not policy_approved:
