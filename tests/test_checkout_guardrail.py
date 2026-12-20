@@ -30,15 +30,31 @@ FORBIDDEN = [
     # Call-like forms only (trailing parenthesis), so prose mentioning
     # checkout/provisioning/payments in docs is not flagged. Covers
     # noun-first (checkout_create, charges.create), verb-first
-    # (createCharge, submit_order), and bare provision()/checkout().
-    (r"\b(?:(?:charges?|payments?|payment[_-]?intents?|provisions?"
-     r"|orders?|checkouts?)[_.-]?(?:create|submit|execute|process|complete)"
-     r"|(?:create|submit|execute|process|complete|charge|capture)[_-]?"
-     r"(?:charges?|payments?|customers?|provisions?|orders?|checkouts?)"
+    # (createCharge, submit_order), bare provision()/checkout(), and
+    # canonical provider resource shapes (issue #13): checkout
+    # sessions chain, customers/invoices/refunds/subscriptions/
+    # paymentMethods/setupIntents/payouts/transfers/paymentLinks/
+    # captures create, noun-first capture/confirm/authorize/void,
+    # and PHP static Charge::create-style forms.
+    (r"\b(?:(?:charges?|payments?|payment[_-]?intents?|setup[_-]?intents?"
+     r"|payment[_-]?methods?|payment[_-]?links?|provisions?|orders?"
+     r"|checkouts?(?:[_.-]sessions?)?|customers?|invoices?|refunds?"
+     r"|subscriptions?|payouts?|transfers?|captures?|authorizations?)"
+     r"[_.-]?(?:create|submit|execute|process|complete|capture|confirm"
+     r"|authorize|authorise|void)"
+     r"|(?:create|submit|execute|process|complete|charge|capture|confirm"
+     r"|refund|issue)[_-]?"
+     r"(?:charges?|payments?|customers?|provisions?|orders?|checkouts?"
+     r"|sessions?|invoices?|refunds?|subscriptions?|payouts?|transfers?)"
+     r"|(?:charges?|payment[_-]?intents?|invoices?|refunds?"
+     r"|subscriptions?|customers?|payouts?)::(?:create|capture|confirm)"
      r"|(?:provision[_-]?esim|esim[_-]?provision)|provision|checkout)\s*\(",
      "live charge/provision call"),
     (r"\b(stripe|paypal|nowpayments)\b[^\n]{0,60}?"
-     r"(?:\b|(?<=[a-z]))(charges?|payments?|payment[_-]?intents?|orders?|checkouts?)\b",
+     r"(?:\b|(?<=[a-z_]))(charges?|payments?|payment[_-]?intents?"
+     r"|setup[_-]?intents?|payment[_-]?methods?|payment[_-]?links?"
+     r"|orders?|checkouts?|customers?|invoices?|refunds?"
+     r"|subscriptions?|payouts?|transfers?|captures?)\b",
      "payment provider call"),
     (r"https?://[^\s\"']+/(charges?|payments?|provisions?|orders?"
      r"|checkouts?)\b",
@@ -154,13 +170,74 @@ class CheckoutGuardrailTest(unittest.TestCase):
             with self.subTest(snippet=snippet):
                 self.assertIn(why, find_violations(snippet))
 
+    def test_canonical_provider_shapes_flagged_individually(self):
+        # Regression (issue #13): canonical provider resource shapes
+        # beyond charges/paymentIntents/orders scanned clean. Each
+        # snippet asserted on its own (bypass checklist: canonical
+        # provider shapes, per-pattern assertions).
+        live = "live charge/provision call"
+        provider = "payment provider call"
+        shapes = {
+            # Provider-prefixed canonical resource calls.
+            "stripe.charges.create(x)": provider,
+            "stripe.paymentIntents.create(x)": provider,
+            "stripe.checkout.sessions.create(x)": provider,
+            "stripe.customers.create(x)": provider,
+            "paypal.orders.create(x)": provider,
+            "paypal.subscriptions.create(x)": provider,
+            "nowpayments.create_invoice(x)": provider,
+            # Bare canonical noun-first resource create calls.
+            "checkout.sessions.create(x)": live,
+            "customers.create(x)": live,
+            "invoices.create(x)": live,
+            "refunds.create(x)": live,
+            "subscriptions.create(x)": live,
+            "paymentMethods.create(x)": live,
+            "payment_methods.create(x)": live,
+            "setupIntents.create(x)": live,
+            "setup_intents.create(x)": live,
+            "payouts.create(x)": live,
+            "transfers.create(x)": live,
+            "paymentLinks.create(x)": live,
+            "payment_links.create(x)": live,
+            "payments.captures.create(x)": live,
+            # Canonical noun-first capture/confirm/authorize/void.
+            "charges.capture(x)": live,
+            "orders.capture(x)": live,
+            "paymentIntents.capture(x)": live,
+            "orders.authorize(x)": live,
+            "orders.void(x)": live,
+            "paymentIntents.confirm(x)": live,
+            # Verb-first canonical forms.
+            "createInvoice(x)": live,
+            "create_invoice(x)": live,
+            "createRefund(x)": live,
+            "createSubscription(x)": live,
+            "createSession(x)": live,
+            "createPayout(x)": live,
+            "confirmPayment(x)": live,
+            "refundPayment(x)": live,
+            "issueRefund(x)": live,
+            # PHP SDK static canonical forms.
+            "Charge::create(x)": live,
+            "PaymentIntent::create(x)": live,
+            "Invoice::create(x)": live,
+            "Refund::create(x)": live,
+        }
+        for snippet, why in shapes.items():
+            with self.subTest(snippet=snippet):
+                self.assertIn(why, find_violations(snippet))
+
     def test_checkout_prose_not_flagged(self):
         # Call-like scoping: legitimate docs prose must stay clean.
         for snippet in ("Checkout and provisioning stay in DRY_RUN.",
                         "No real orders, no real charges.",
                         "Provisioning and payments: DRY_RUN only.",
                         "Payment intents and eSIM provisioning are dry-run.",
-                        "Capture payment and charge customer steps are off."):
+                        "Capture payment and charge customer steps are off.",
+                        "Checkout sessions, invoices and refunds are off.",
+                        "Customers, subscriptions and payouts stay dry-run.",
+                        "Confirm payment and issue refund steps are disabled."):
             with self.subTest(snippet=snippet):
                 self.assertEqual(find_violations(snippet), [])
 
