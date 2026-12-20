@@ -1,0 +1,65 @@
+/* Factory V2 design tokens (SPEC-73). Semantic names are stable;
+   components use tokens only, never raw values. */
+:root {
+	--v2-color-bg: #ffffff;
+	--v2-color-surface: #f6f7f9;
+	--v2-color-text: #16181d;
+	--v2-color-muted: #4b5563;
+	--v2-color-accent: #0b5fff;
+	--v2-color-border: #d4d9e0;
+	--v2-color-focus: #0b5fff;
+	--v2-color-error: #b42318;
+	--v2-space-1: 4px;
+	--v2-space-2: 8px;
+	--v2-space-3: 16px;
+	--v2-radius-1: 12px;
+	--v2-font-body: system-ui, -apple-system, "Segoe UI", sans-serif;
+	--v2-font-size-body: 16px;
+}
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme="light"]) {
+		--v2-color-bg: #101216;
+		--v2-color-surface: #1a1d24;
+		--v2-color-text: #f2f4f7;
+		--v2-color-muted: #b6bfcc;
+		--v2-color-border: #343a45;
+		--v2-color-focus: #7aa7ff;
+		--v2-color-error: #ff8a7a;
+	}
+}
+[data-theme="dark"] {
+	--v2-color-bg: #101216;
+	--v2-color-surface: #1a1d24;
+	--v2-color-text: #f2f4f7;
+	--v2-color-muted: #b6bfcc;
+	--v2-color-border: #343a45;
+	--v2-color-focus: #7aa7ff;
+	--v2-color-error: #ff8a7a;
+}
+.v2-card {
+	background: var(--v2-color-surface);
+	color: var(--v2-color-text);
+	border: 1px solid var(--v2-color-border);
+	border-radius: var(--v2-radius-1);
+	padding: var(--v2-space-3);
+	font-family: var(--v2-font-body);
+	font-size: var(--v2-font-size-body);
+	transition: background-color 120ms ease;
+}
+.v2-card--empty { color: var(--v2-color-muted); }
+.v2-card--loading { color: var(--v2-color-muted); }
+.v2-card--error {
+	color: var(--v2-color-error);
+	border-color: var(--v2-color-error);
+}
+.v2-card :focus-visible,
+.v2-card:focus-visible {
+	outline: 3px solid var(--v2-color-focus);
+	outline-offset: var(--v2-space-1);
+}
+@media (max-width: 640px) {
+	.v2-card { padding: var(--v2-space-2); }
+}
+@media (prefers-reduced-motion: reduce) {
+	.v2-card { transition: none; }
+}
