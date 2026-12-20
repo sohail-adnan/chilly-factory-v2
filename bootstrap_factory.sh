@@ -111,7 +111,9 @@ risk and paths; specs/SPEC-<issue>.md carries the contract:
   the Evidence table to machine-checkable evidence: test:<path>,
   ci:<check>, or probe:<name>. Unmapped clause = not done.
 - Validate before PR: python3 scripts/factory/check_contract.py
-  specs/SPEC-<issue>.md (also run by scripts/local_ci.sh).
+  specs/SPEC-<issue>.md (also run by scripts/local_ci.sh and by GitHub
+  CI on changed specs, with --base against the PR base and the
+  policy-approved label passed from PR labels).
 - Builder must not weaken or remove a clause to pass. Contract change
   vs base needs policy-approved label; validator enforces with --base.
 - Reviewer checks separately: (a) contract correctness - right
@@ -338,6 +340,26 @@ jobs:
               exit 1
             fi
           fi
+      - name: Contract evidence goals (check_contract --base)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          POLICY=""
+          case ",$PR_LABELS," in *,policy-approved,*) POLICY="--policy-approved" ;; esac
+          SPECS=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" -- 'specs/SPEC-*.md')
+          if [ -z "$SPECS" ]; then echo "No spec changed; contract step skipped"; exit 0; fi
+          for s in $SPECS; do
+            if [ ! -f "$s" ]; then echo "CONTRACT FAIL: $s deleted"; exit 1; fi
+            if git cat-file -e "$BASE_SHA:$s" 2>/dev/null; then
+              git show "$BASE_SHA:$s" > /tmp/base-spec.md
+              python3 scripts/factory/check_contract.py "$s" --base /tmp/base-spec.md $POLICY
+            else
+              python3 scripts/factory/check_contract.py "$s" $POLICY
+            fi
+          done
       - name: PHP lint, WPCS, unit tests
         run: |
           if [ -d wp-content ]; then
