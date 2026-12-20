@@ -23,3 +23,25 @@
   + docs/financial-invariants.md; every escape becomes a permanent test.
 - Metering: policy/metering-schema.json per story; unknown stays unknown.
 - Gate ROI: cut gate with zero real catches over 30-50 stories.
+
+## Gemini equilibrium (accepted)
+- Cheap catastrophic guards unconditional, never ROI-cut: secret scan,
+  contract weakening guard, dry-run/egress guard, tenant isolation,
+  atomic debit + unique idempotency, webhook signature/replay,
+  branch protection, exact-head verdict. ROI review applies only to
+  slow/noisy heuristic gates (mutation, broad SAST rules, visual matrix).
+- Freeze primitives, do not rip out: lease/fencing/heartbeat/dead-letter
+  code stays dormant/low-concurrency; no expansion, no removal churn.
+- First real slice must include atomic conditional debit or row lock,
+  DB unique idempotency key, minimal append-only ledger. Full outbox,
+  compensation and orphan reconciliation deferred until supplier slice.
+- Synthetic shadow calibration: 15-25 red-team trap PRs (hook injection,
+  SQL, options/meta, capability/nonce removal, REST/AJAX, tenant leak,
+  double-spend, webhook replay). Any trap scoring <0.30 blocks
+  auto-approve enablement, regardless of real-PR calibration.
+- Stateful rollback proof before CI auto-deploy unblock: schema change +
+  wp_options mutation deploy, rollback, verify data/options restored or
+  forward-fix documented, smoke green. Code-only rollback insufficient.
+- Sequence: 1 CI secrets + stateful rollback proof, 2 metering live,
+  3 first slice atomic/idempotent/minimal ledger, 4 synthetic shadow
+  traps, 5 real backlog load. No step skipped by governance additions.
