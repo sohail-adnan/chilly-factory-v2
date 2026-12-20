@@ -59,6 +59,12 @@ acceptance, Paths, and risk tier; builder executes, cannot reinterpret.
   cost it prevents, cut it or automate it. Governance must never slow
   fast agents more than the defects it stops.
 
+## Risk routing
+Deterministic score policy/risk-policy.yml (base-branch config):
+green <0.30 low auto-approve eligible, yellow medium reviewer
+pool, red >=0.80/critical high security + Sohail. Unknown blocks
+auto-approve; 10% low sampled by deterministic hash.
+
 ## OWASP baseline
 ASVS L1 all stories, L2 auth/payment/wallet/supplier/reseller,
 selected L3 payment/provisioning only. Policy as code:
