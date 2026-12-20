@@ -100,7 +100,9 @@ risk and paths; specs/SPEC-<issue>.md carries the contract:
   the Evidence table to machine-checkable evidence: test:<path>,
   ci:<check>, or probe:<name>. Unmapped clause = not done.
 - Validate before PR: python3 scripts/factory/check_contract.py
-  specs/SPEC-<issue>.md (also run by scripts/local_ci.sh).
+  specs/SPEC-<issue>.md (also run by scripts/local_ci.sh and by GitHub
+  CI on changed specs, with --base against the PR base and the
+  policy-approved label passed from PR labels).
 - Builder must not weaken or remove a clause to pass. Contract change
   vs base needs policy-approved label; validator enforces with --base.
 - Reviewer checks separately: (a) contract correctness - right

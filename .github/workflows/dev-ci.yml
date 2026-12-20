@@ -39,6 +39,26 @@ jobs:
               exit 1
             fi
           fi
+      - name: Contract evidence goals (check_contract --base)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          POLICY=""
+          case ",$PR_LABELS," in *,policy-approved,*) POLICY="--policy-approved" ;; esac
+          SPECS=$(git diff --name-only --no-renames "$BASE_SHA" "$HEAD_SHA" -- 'specs/SPEC-*.md')
+          if [ -z "$SPECS" ]; then echo "No spec changed; contract step skipped"; exit 0; fi
+          for s in $SPECS; do
+            if [ ! -f "$s" ]; then echo "CONTRACT FAIL: $s deleted"; exit 1; fi
+            if git cat-file -e "$BASE_SHA:$s" 2>/dev/null; then
+              git show "$BASE_SHA:$s" > /tmp/base-spec.md
+              python3 scripts/factory/check_contract.py "$s" --base /tmp/base-spec.md $POLICY
+            else
+              python3 scripts/factory/check_contract.py "$s" $POLICY
+            fi
+          done
       - name: PHP lint, WPCS, unit tests
         run: |
           if [ -d wp-content ]; then
