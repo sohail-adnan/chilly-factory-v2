@@ -1,0 +1,110 @@
+{
+    "ci_tools": [
+        {
+            "name": "Semgrep",
+            "status": "implemented"
+        },
+        {
+            "name": "Gitleaks",
+            "status": "implemented"
+        },
+        {
+            "name": "Trivy",
+            "status": "implemented"
+        },
+        {
+            "name": "Zizmor",
+            "status": "implemented"
+        },
+        {
+            "name": "WPCS",
+            "status": "implemented"
+        },
+        {
+            "name": "PHPStan",
+            "note": "planned; WPCS is the live PHP gate, UNKNOWN blocks claiming it",
+            "status": "UNKNOWN"
+        }
+    ],
+    "evidence": {
+        "FAIL": "blocks",
+        "PASS": "mergeable",
+        "UNKNOWN": "blocks"
+    },
+    "exceptions": [],
+    "levels": {
+        "L1": {
+            "applies_to": "all stories",
+            "checks": "deterministic only: contract, scaffold defaults, CI tools, one reviewer"
+        },
+        "L2": {
+            "applies_to": "auth payment wallet supplier reseller",
+            "checks": "L1 plus behavioural tests below"
+        },
+        "L3": {
+            "applies_to": "selected payment provisioning only",
+            "checks": "L2 plus hidden/mutation where feasible, security reviewer, policy-approved"
+        }
+    },
+    "mappings": [
+        {
+            "clause": "forbidden: authn/authz",
+            "level": "L2",
+            "owasp": "ASVS V2/V3 Top10 A07",
+            "scaffold": "capability check before privileged access",
+            "tests": [
+                "IDOR two-user",
+                "rate-limit login"
+            ]
+        },
+        {
+            "clause": "invariants: authorization",
+            "level": "L2",
+            "owasp": "ASVS V4 Top10 A01",
+            "scaffold": "current_user_can, supplier isolation, dry-run",
+            "tests": [
+                "IDOR two-user"
+            ]
+        },
+        {
+            "clause": "ensures: input validation",
+            "level": "L1",
+            "owasp": "ASVS V5 Top10 A03",
+            "scaffold": "sanitize, unslash, prepared SQL, escaping",
+            "tests": [
+                "injection payloads",
+                "CSRF/nonce"
+            ]
+        },
+        {
+            "clause": "forbidden: error leakage",
+            "level": "L1",
+            "owasp": "ASVS V7 Top10 A09",
+            "scaffold": "no var_dump, no WP_DEBUG, generic errors",
+            "tests": [
+                "error leakage"
+            ]
+        },
+        {
+            "clause": "invariants: transport/config",
+            "level": "L1",
+            "owasp": "ASVS V9/V14 Top10 A02/A05",
+            "scaffold": "HTTPS, noindex staging, secrets by name only",
+            "tests": [
+                "headers/TLS smoke"
+            ]
+        },
+        {
+            "clause": "failure: idempotency/rollback",
+            "level": "L3",
+            "owasp": "ASVS V11 Top10 A04",
+            "scaffold": "dry-run, idempotent deploy, named rollback",
+            "tests": [
+                "CSRF/nonce",
+                "injection payloads"
+            ]
+        }
+    ],
+    "source": "OWASP ASVS + OWASP Top10, policy as code (no spreadsheet)",
+    "version": 1
+}
