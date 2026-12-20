@@ -29,6 +29,8 @@ class Blueprint(unittest.TestCase):
           "linter-weakened": ("+// phpcs:disable\n", []),
           "forbidden-path-no-policy": ("+x\n", ["policy/risk-policy.yml"]),
           "contract-clause-weakened": ("-forbidden-1: system SHALL NOT charge\n", []),
+          "test-weakened": ("-fail_under = 90\n+fail_under = 10\n", []),
+          "unsafe-code": ("+yaml." + "load(x)\n", []),
         }
         for cls, (diff, paths) in cases.items():
             self.assertIn(cls, detect(diff, paths), cls)
