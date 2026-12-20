@@ -1,4 +1,6 @@
-// Playwright gate: mobile + desktop, light + dark evidence.
+// Playwright gate: matrix UI-change only; backend = fast API smoke.
+// UI_CHANGED=1 (templates/CSS/frontend JS) runs mobile/desktop x
+// light/dark. Otherwise single desktop-light smoke (API/integration).
 // With STAGING_URL set it smoke-tests that URL (unchanged behaviour).
 // Without it, it exercises the example-search local fixture instead of
 // skipping, so CI always proves the instant search/filter works.
@@ -11,13 +13,14 @@ const fixturePath = resolve(
   dirname(fileURLToPath(import.meta.url)),
   "../wp-content/plugins/example-search/fixture.html",
 );
-const views = [
+const allViews = [
   { name: "desktop-light", width: 1440, height: 900, scheme: "light" },
   { name: "desktop-dark", width: 1440, height: 900, scheme: "dark" },
   { name: "mobile-light", width: 390, height: 844, scheme: "light" },
   { name: "mobile-dark", width: 390, height: 844, scheme: "dark" },
 ];
 
+const views = process.env.UI_CHANGED === "1" ? allViews : [allViews[0]];
 async function checkSearchFixture(page, view) {
   let failNext = false;
   let lastBody = "";
