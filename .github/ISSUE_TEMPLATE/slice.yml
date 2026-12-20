@@ -1,0 +1,41 @@
+name: Slice (story is the contract)
+description: User story as contract; builder executes, cannot reinterpret.
+title: "[slice] "
+labels: []
+body:
+  - type: dropdown
+    id: risk
+    attributes:
+      label: Risk tier
+      description: Low = short contract + one reviewer. Medium adds property tests. High adds hidden/mutation + security reviewer + policy-approved.
+      options: [low, medium, high]
+    validations: {required: true}
+  - type: textarea
+    id: contract
+    attributes:
+      label: Contract clauses
+      description: "requires-1 / ensures-1 / forbidden-1 (high adds invariants + failure with rollback). Ambiguity: [NEEDS CLARIFICATION: question] blocks the ready label."
+      placeholder: |
+        - requires-1: WHEN ..., the system SHALL ...
+        - ensures-1: WHEN ..., the system SHALL ...
+        - forbidden-1: The system SHALL NOT ...
+    validations: {required: true}
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance (EARS)
+      placeholder: "WHEN <trigger>, the system SHALL <behaviour>"
+    validations: {required: true}
+  - type: input
+    id: paths
+    attributes:
+      label: Paths
+      description: "Declared paths for the dispatcher overlap guard."
+      placeholder: "Paths: wp-content/plugins/example-x, tests/test_example_x.py"
+    validations: {required: true}
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence plan
+      description: "test:<path>, ci:<check>, or probe:<name> per clause. UNKNOWN never PASS."
+    validations: {required: true}
