@@ -52,6 +52,15 @@ class TestStagingDeploy(unittest.TestCase):
         for svc in ("DirectAdmin", "Cloudflare", "GitHub", "WordPress"):
             self.assertIn(svc, AGENTS)
 
+    def test_bootstrap_mirrors_staging_and_agents(self):
+        boot = (ROOT / "bootstrap_factory.sh").read_text()
+        self.assertIn("cat <<'EOF_STAGING_DEPLOY' > "
+                      ".github/workflows/staging-deploy.yml", boot)
+        self.assertIn("cat <<'EOF_STAGING_SMOKE' > "
+                      "scripts/staging_smoke.mjs", boot)
+        self.assertIn("Staging allowed ONLY test2.blackbyte.net", boot)
+        self.assertIn("ALL tool calls CLI first", boot)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -12,14 +12,25 @@ cat <<'EOF_AGENTS' > AGENTS.md
 # Lean Factory v2 Knowledge Base (isolated pilot)
 
 ## Binding rules
-- This is an isolated pilot. It must not deploy to, sync with, or change
-  any production or staging system. Production is out of scope.
+- This is an isolated pilot. Staging allowed ONLY test2.blackbyte.net
+  (Sohail, 2026-12-20). Never deploy to, sync with,
+  or change live, chilly.red, test.blackbyte.net, or tandav systems.
+  Production is out of scope. Done for staging-affecting work means
+  merged plus deployed plus smoke passed on test2; a skipped deploy is not Done
+  (secrets absent) and stays documented as unproven.
 - Provisioning and payments stay in DRY_RUN mode. No real orders, no
   real charges, and no production credentials anywhere in this repo.
 - This repository is public. Never commit secrets, personal data,
   internal hostnames or URLs, provider credentials, or security
   findings. Report security issues privately (see SECURITY.md).
-- Tool priority: CLI first, MCP second, browser last (login, visual, human).
+- Tool discipline (Sohail, 2026-12-20): ALL tool calls CLI first.
+  MCP requires Sohail or coordinator recorded approval before use.
+  If no CLI exists, build a CLI wrapper for the API (commit it under
+  scripts/cli/, no secrets) rather than falling back to MCP or browser.
+  Browser is last, for login, visual, or human steps only. This applies
+  to DirectAdmin, Cloudflare, GitHub, and WordPress. Existing CLIs:
+  custom GitHub CLI (github_actions.py / gh2.py), /opt/hatch/bin/cloudflare,
+  /opt/hatch/bin/github, Playwright CLI for QA.
 - Playwright CLI is the default QA tool. No Done claim without mobile and
   desktop, light and dark, hard-refreshed Playwright evidence.
 - No secrets or customer PII in code, issues, logs, or workflow files.
@@ -1783,6 +1794,174 @@ fetch("./telemetry.json?t=" + Date.now())
 </body>
 </html>
 EOF_DASH_HTML
+
+cat <<'EOF_STAGING_DEPLOY' > .github/workflows/staging-deploy.yml
+name: Staging Deploy (test2 only)
+"on":
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: staging-deploy-test2
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      deployed: ${{ steps.gate.outputs.deployed }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - id: gate
+        name: Check test2 secrets by name (values never printed)
+        env:
+          TEST2_FTP_HOST: ${{ secrets.TEST2_FTP_HOST }}
+          TEST2_FTP_USERNAME: ${{ secrets.TEST2_FTP_USERNAME }}
+          TEST2_FTP_PASSWORD: ${{ secrets.TEST2_FTP_PASSWORD }}
+          TEST2_FTP_SERVER_DIR: ${{ secrets.TEST2_FTP_SERVER_DIR }}
+          TEST2_URL: ${{ secrets.TEST2_URL }}
+        run: |
+          missing=""
+          for name in TEST2_FTP_HOST TEST2_FTP_USERNAME \
+              TEST2_FTP_PASSWORD TEST2_FTP_SERVER_DIR TEST2_URL; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::notice::Missing secret names:$missing - skipping staging deploy and smoke (not Done, unproven)"
+            echo "deployed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          case "$TEST2_URL" in
+            https://test2.blackbyte.net|https://test2.blackbyte.net/*) ;;
+            *) echo "::error::TEST2_URL must be https://test2.blackbyte.net"; exit 1 ;;
+          esac
+          echo "deployed=true" >> "$GITHUB_OUTPUT"
+      - name: FTPS upload wp-content/plugins/example-* to test2
+        if: steps.gate.outputs.deployed == 'true'
+        env:
+          TEST2_FTP_HOST: ${{ secrets.TEST2_FTP_HOST }}
+          TEST2_FTP_USERNAME: ${{ secrets.TEST2_FTP_USERNAME }}
+          TEST2_FTP_PASSWORD: ${{ secrets.TEST2_FTP_PASSWORD }}
+          TEST2_FTP_SERVER_DIR: ${{ secrets.TEST2_FTP_SERVER_DIR }}
+        run: |
+          python3 - <<'PY'
+          import ftplib, os, pathlib, posixpath
+          root = pathlib.Path("wp-content/plugins")
+          files = sorted(p for d in root.glob("example-*") if d.is_dir()
+                         for p in d.rglob("*") if p.is_file()
+                         and "tests" not in p.parts)
+          if not files:
+              raise SystemExit("no example-* plugin files to deploy")
+          base = os.environ["TEST2_FTP_SERVER_DIR"].strip("/")
+          ftp = ftplib.FTP_TLS(os.environ["TEST2_FTP_HOST"], timeout=60)
+          ftp.login(os.environ["TEST2_FTP_USERNAME"],
+                    os.environ["TEST2_FTP_PASSWORD"])
+          ftp.prot_p()  # encrypt the data channel too (FTPS)
+          made = set()
+          for path in files:
+              rel = path.relative_to(".").as_posix()
+              remote = posixpath.join(base, rel)
+              parent = posixpath.dirname(remote)
+              cur = ""
+              for part in parent.split("/"):
+                  cur = posixpath.join(cur, part)
+                  if cur not in made:
+                      try:
+                          ftp.mkd(cur)
+                      except ftplib.error_perm:
+                          pass  # already exists
+                      made.add(cur)
+              with path.open("rb") as fh:
+                  ftp.storbinary(f"STOR {remote}", fh)
+              print(f"uploaded {rel}")
+          ftp.quit()
+          print(f"FTPS deploy complete: {len(files)} files")
+          PY
+  smoke:
+    needs: deploy
+    if: needs.deploy.outputs.deployed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container:
+      image: mcr.microsoft.com/playwright:v1.49.0-noble
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Playwright smoke test2 (mobile/desktop, light/dark)
+        env:
+          TEST2_URL: ${{ secrets.TEST2_URL }}
+        run: |
+          npm install --no-save playwright@1.49.0
+          node scripts/staging_smoke.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: staging-smoke-screenshots
+          path: test-results/
+          if-no-files-found: ignore
+EOF_STAGING_DEPLOY
+
+cat <<'EOF_STAGING_SMOKE' > scripts/staging_smoke.mjs
+// Post-deploy smoke for test2 staging only. Asserts HTTP success,
+// noindex (meta robots or X-Robots-Tag), and a hello marker, on
+// mobile and desktop in light and dark, after a hard refresh.
+import { mkdirSync } from "node:fs";
+
+const target = process.env.TEST2_URL || "";
+const url = new URL(target);
+if (url.protocol !== "https:" || url.hostname !== "test2.blackbyte.net") {
+  throw new Error(`Refusing smoke target: ${url.hostname}`);
+}
+const views = [
+  { name: "desktop-light", width: 1440, height: 900, scheme: "light" },
+  { name: "desktop-dark", width: 1440, height: 900, scheme: "dark" },
+  { name: "mobile-light", width: 390, height: 844, scheme: "light" },
+  { name: "mobile-dark", width: 390, height: 844, scheme: "dark" },
+];
+const { chromium } = await import("playwright");
+const browser = await chromium.launch();
+mkdirSync("test-results", { recursive: true });
+try {
+  for (const view of views) {
+    const context = await browser.newContext({
+      viewport: { width: view.width, height: view.height },
+      colorScheme: view.scheme,
+      bypassCSP: false,
+    });
+    const page = await context.newPage();
+    let response = await page.goto(target, {
+      waitUntil: "domcontentloaded", timeout: 30000,
+    });
+    // Hard refresh: bypass cache so a stale page cannot pass.
+    response = await page.reload({
+      waitUntil: "domcontentloaded", timeout: 30000,
+    });
+    if (!response || response.status() >= 400) {
+      throw new Error(`Smoke ${view.name}: status ${response?.status()}`);
+    }
+    const header = response.headers()["x-robots-tag"] || "";
+    const meta = await page.evaluate(() =>
+      document.querySelector('meta[name="robots"]')?.content || "");
+    if (!/noindex/i.test(header) && !/noindex/i.test(meta)) {
+      throw new Error(`Smoke ${view.name}: noindex missing (staging must not be indexed)`);
+    }
+    const text = await page.evaluate(() => document.body?.innerText || "");
+    if (!/hello/i.test(text)) {
+      throw new Error(`Smoke ${view.name}: hello marker missing`);
+    }
+    await page.screenshot({ path: `test-results/staging-${view.name}.png` });
+    await context.close();
+    console.log(`Staging smoke passed: ${view.name}`);
+  }
+} finally {
+  await browser.close();
+}
+EOF_STAGING_SMOKE
 
 # Optional GitHub labels: only when explicitly requested AND gh is already
 # authenticated. This script never creates a repository or pushes.
