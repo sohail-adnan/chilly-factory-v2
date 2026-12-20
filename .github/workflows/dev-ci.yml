@@ -66,6 +66,7 @@ jobs:
             composer install --no-interaction --prefer-dist
             composer run lint
           fi
+          python3 scripts/factory/check_plugin_contract.py
           python3 tests/run.py
   fast-security:
     runs-on: ubuntu-latest

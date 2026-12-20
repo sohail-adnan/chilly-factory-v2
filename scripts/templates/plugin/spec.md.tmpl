@@ -1,0 +1,21 @@
+# SPEC-__ISSUE__ __TITLE__ (__SLUG__)
+Risk: high
+## Contract
+- requires-1: Administrator with manage_options opens the __SLUG__ settings screen
+- ensures-1: Save verifies nonce and capability before writing the label option, and output is escaped
+- invariants-1: No state change without wp_verify_nonce and current_user_can
+- forbidden-1: No unauthenticated writes, no unescaped output, no secrets in code or logs
+- failure-1: Invalid nonce or capability dies without writing; rollback: deactivate and delete the __SLUG__ plugin
+## Evidence
+| Clause | Evidence |
+|---|---|
+| requires-1 | test:tests/test___PREFIX__.py::test_plugin_has_security_boilerplate |
+| ensures-1 | test:tests/test___PREFIX__.py::test_plugin_has_security_boilerplate |
+| invariants-1 | probe:reviewer-contract-correctness |
+| forbidden-1 | ci:fast-security |
+| failure-1 | probe:reviewer-exact-head |
+## Metrics
+rework_rounds: unknown
+escaped_defects: unknown
+lead_time: unknown
+tokens: unknown
