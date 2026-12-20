@@ -5,6 +5,8 @@
 version: 2
 auto_approve_enabled: false
 mode: shadow
+binary_routing: primary (scripts/factory/binary_risk.py high/standard); numeric score shadow only
+bounded_review: 1 pass + 1 revision max, then human escalation
 allowlist_categories: [docs, tests, css, copy]
 disqualifiers: [hook, sql, options, meta, capability, nonce, rest, ajax]
 shadow_calibration: 15-25 synthetic red-team trap PRs plus real PRs; any trap below 0.30 blocks auto-approve; enable only 0 security false negatives and owner approval

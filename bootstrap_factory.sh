@@ -72,7 +72,7 @@ acceptance, Paths, and risk tier; builder executes, cannot reinterpret.
 
 ## Risk routing
 Deterministic score policy/risk-policy.yml (base-branch config):
-green <0.30 low auto-approve eligible, yellow medium reviewer
+green <0.30 shadow only auto-approve OFF, yellow medium reviewer
 pool, red >=0.80/critical high security + Sohail. Unknown blocks
 auto-approve; 10% low sampled by deterministic hash.
 
@@ -137,9 +137,10 @@ need a separate PR and independent review. Self-tests are blind:
 deterministic gates and independent tests decide, not worker claims.
 
 ## Coordinator routing (bottleneck rules)
-Risk score routes: green low auto-approve by rule after CI+contract
-(smoke eligibility post-merge), yellow one adversarial reviewer from
-reviewer pool with claim lease + SLA escalate, red security + Sohail.
+Binary risk routing primary: high path/pattern = security + Sohail
+policy; standard = one bounded reviewer, 1 pass + 1 revision max,
+then human escalation. Numeric score shadow only, auto-approve OFF.
+Approval binds patch hash + exact head (#51).
 Reviewer reads contract + diff summary first. PR cap 100-300 lines.
 merge queue if GitHub offers it, else auto-merge gate serialises.
 Queue source of truth: GitHub issues/labels + state file; pull-based
@@ -3083,6 +3084,8 @@ cat <<'EOF_RISK_POLICY' > policy/risk-policy.yml
 # OWASP likelihood x impact / ASVS tier. Read from base branch in CI;
 # a PR changing this file needs the policy-approved label.
 version: 1
+auto_approve_enabled: false
+mode: shadow
 green_below: 0.30
 red_at: 0.80
 sample_low_percent: 10
@@ -3100,7 +3103,7 @@ weights:
 critical_paths: [.github/workflows/, AGENTS.md, scripts/factory/, policy/]
 sensitive_keywords: [payment, checkout, wallet, supplier, auth, login, provisioning, reseller, pricing, secret, credential]
 routes:
-  green: low auto-approve eligible after CI and contract
+  green: shadow only, auto-approve OFF, reviewer still required
   yellow: medium one adversarial reviewer from pool
   red: high security reviewer plus Sohail policy approval
 unknown_signal: blocks auto-approve

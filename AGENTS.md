@@ -118,9 +118,9 @@ Reviewer cannot edit gates in the same PR they review; gate changes
 need a separate PR and independent review. Self-tests are blind:
 deterministic gates and independent tests decide, not worker claims.
 ## Coordinator routing (bottleneck rules)
-Risk score routes: green low auto-approve by rule after CI+contract
-(smoke eligibility post-merge), yellow one adversarial reviewer from
-reviewer pool with claim lease + SLA escalate, red security + Sohail.
+Binary routing primary: high = security + Sohail policy; standard =
+one bounded reviewer, 1 pass + 1 revision, then human. Numeric
+shadow only, auto-approve OFF. Patch hash + exact-head approval.
 Reviewer reads contract + diff summary first. PR cap 100-300 lines.
 merge queue if GitHub offers it, else auto-merge gate serialises.
 Queue source of truth: GitHub issues/labels + state file; pull-based
@@ -137,13 +137,12 @@ else reclaim+respawn. Caps include design/staging; ready refill
 listed; latest exact-head verdict drives action (PASS none, FAIL fix).
 Reporting exception-only: silent when unchanged, halts/reclaims report.
 ## Second-opinion cuts (#49, detail docs/second-opinion-cuts.md)
-coordinator expansion frozen, low-concurrency FIFO; risk auto-approve OFF
-shadow allowlist, hook surface disqualifiers; STRIDE high/new-boundary
-only; ASVS baseline in scaffold/static; Playwright matrix UI-change only,
-backend API smoke; mutation nightly/pure financial only; declared areas
-+ hook surface, material ambiguity only; human contract sign-off
-medium/high batch; invariant suite tests/test_financial_invariants.py;
-metering policy/metering-schema.json; cheap catastrophic guards
-unconditional, ROI only slow/noisy heuristic gates; freeze primitives
-do not rip out; trap PRs <0.30 block auto-approve; stateful rollback
-proof before CI auto-deploy unblock. Detail docs/second-opinion-cuts.md
+coordinator expansion frozen, low-concurrency FIFO; auto-approve OFF
+shadow allowlist, hook surface disqualifiers; STRIDE high only; ASVS baseline in scaffold;
+Playwright matrix UI-change only; mutation nightly/financial; declared areas,
+material ambiguity; human contract sign-off medium/high batch;
+trap <0.30 blocks; stateful rollback before CI deploy unblock.
+## Blueprint operating rules (#51)
+Five sync stages, async background, binary routing, bounded review,
+serialized staging, health heartbeat, sabotage, metrics five core,
+smaller-model Plan-Draft-Validate-Revise checkpoint: docs/blueprint-operating-rules.md
