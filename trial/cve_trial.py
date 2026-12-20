@@ -1,8 +1,6 @@
-"""Isolated CVE trial fixture. Never deploy the vulnerable revision."""
+"""Isolated CVE trial fixture, patched revision."""
 import yaml
-
-api_key = "trial-fake-secret-value-123456"  # noqa
 
 
 def load_trial_config(text):
-    return yaml.load(text)
+    return yaml.safe_load(text)
