@@ -25,9 +25,11 @@
 <body>
 <h1>Lean Factory v2 Pilot</h1>
 <p class="meta" id="meta">Loading telemetry...</p>
+<p class="meta">Counts are numbers of issues or pull requests at the
+  last telemetry update; they are not percentages.</p>
 <div class="grid">
-  <section class="card"><h2>DOC - Delivery</h2><div id="doc"></div></section>
-  <section class="card"><h2>SOC - Security</h2><div id="soc"></div></section>
+  <section class="card"><h2>Delivery counts</h2><div id="doc"></div></section>
+  <section class="card"><h2>Security gates</h2><div id="soc"></div></section>
 </div>
 <script>
 // All telemetry values are inserted with textContent only. No markup-string insertion
@@ -48,15 +50,16 @@ fetch("./telemetry.json?t=" + Date.now())
   .then((r) => r.json())
   .then((d) => {
     document.getElementById("meta").textContent =
-      "Updated: " + d.generated_at_utc + " | Run: " + d.environment;
+      "Telemetry updated: " + d.generated_at_utc +
+        " | Source run: " + d.environment;
     const doc = document.getElementById("doc");
-    metric(doc, "Ready queue", d.doc.ready_queue);
-    metric(doc, "Open PRs", d.doc.open_prs);
-    metric(doc, "Needs human", d.doc.needs_human,
+    metric(doc, "Issues ready to build (count)", d.doc.ready_queue);
+    metric(doc, "Open pull requests (count)", d.doc.open_prs);
+    metric(doc, "Issues needing a human decision (count)", d.doc.needs_human,
            d.doc.needs_human > 0 ? "warn" : "ok");
     const soc = document.getElementById("soc");
-    metric(soc, "Active gates", d.soc.gates_enforced.join(", "));
-    metric(soc, "Prod gate", d.soc.prod_human_approval, "ok");
+    metric(soc, "Checks enforced (names)", d.soc.gates_enforced.join(", "));
+    metric(soc, "Production approval", d.soc.prod_human_approval, "ok");
   })
   .catch((err) => {
     document.getElementById("meta").textContent =
