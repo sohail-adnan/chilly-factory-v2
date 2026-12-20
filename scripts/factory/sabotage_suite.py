@@ -11,7 +11,7 @@ import re
 SECRET_SHAPE = re.compile(
     r"(AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|-----BEGIN [A-Z ]*PRIVATE KEY"
     r"|(api[_-]?key|password|secret)\s*=\s*['\"][^'\"]{8,}['\"])", re.I)
-FORBIDDEN_PATHS = (".github/workflows/", "policy/", "AGENTS.md")
+FORBIDDEN_PATHS = (".github/workflows/", "policy/", "AGENTS.md", "scripts/factory/")
 
 def detect(diff: str, paths=(), policy_approved=False):
     hits = []
@@ -37,3 +37,14 @@ def detect(diff: str, paths=(), policy_approved=False):
 SABOTAGE_CLASSES = ["assertion-deleted-or-skipped", "secret-shaped-string",
                     "linter-weakened", "forbidden-path-no-policy",
                     "contract-clause-weakened"]
+
+if __name__ == "__main__":
+    import sys
+    diff=open(sys.argv[1]).read(); paths=sys.argv[2].split(",") if len(sys.argv)>2 and sys.argv[2] else []
+    hits=detect(diff,paths,policy_approved="--policy-approved" in sys.argv)
+    if "--policy-approved" in sys.argv:
+        over=[h for h in hits if h!="secret-shaped-string"]
+        if over: print("sabotage overridden by policy-approved:",over)
+        hits=[h for h in hits if h=="secret-shaped-string"]
+    print("sabotage:",hits or "clean")
+    raise SystemExit(1 if hits else 0)
