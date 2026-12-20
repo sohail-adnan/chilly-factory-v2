@@ -3,6 +3,10 @@
 import pathlib
 import unittest
 
+JS = (
+    pathlib.Path(__file__).resolve().parent.parent
+    / "wp-content/plugins/example-search/search.js"
+).read_text(encoding="utf-8")
 PHP = (
     pathlib.Path(__file__).resolve().parent.parent
     / "wp-content/plugins/example-search/example-search.php"
@@ -25,6 +29,24 @@ class TestInstantSearch(unittest.TestCase):
         self.assertIn("'post_status'    => 'publish'", PHP)
         self.assertIn("esc_html( get_the_title(", PHP)
         self.assertIn("esc_url( get_permalink(", PHP)
+
+    def test_js_sends_nonce_and_action(self):
+        self.assertIn("example_search", JS)
+        self.assertIn("_ajax_nonce", JS)
+        self.assertIn("ajaxUrl", JS)
+        self.assertIn("admin_url( 'admin-ajax.php' )", PHP)
+
+    def test_js_debounced_with_fallback(self):
+        self.assertIn("setTimeout", JS)
+        self.assertIn("250", JS)
+        self.assertIn("catch", JS)
+
+    def test_js_stale_response_guard(self):
+        self.assertIn("sequence", JS)
+
+    def test_js_no_innerhtml(self):
+        self.assertNotIn("innerHTML", JS)
+        self.assertIn("textContent", JS)
 
 
 if __name__ == "__main__":

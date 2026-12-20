@@ -14,8 +14,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Render the instant search/filter shortcode.
  *
- * Filtering is client-side only: no endpoint, no state change, so no
- * nonce or capability check applies. All output is escaped.
+ * AJAX search is wired end-to-end (SPEC-17); client filter is the
+ * fallback. All output is escaped.
  *
  * @param array $atts Shortcode attributes; 'items' is a comma list.
  * @return string Escaped HTML.
@@ -34,7 +34,10 @@ function example_search_shortcode( $atts ) {
 	wp_localize_script(
 		'example-search',
 		'exampleSearch',
-		array( 'nonce' => wp_create_nonce( 'example_search_nonce' ) )
+		array(
+			'nonce'   => wp_create_nonce( 'example_search_nonce' ),
+			'ajaxUrl' => admin_url( 'admin-ajax.php' ),
+		)
 	);
 
 	$html  = '<div class="example-search">';
