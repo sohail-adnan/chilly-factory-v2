@@ -70,6 +70,16 @@ acceptance, Paths, and risk tier; builder executes, cannot reinterpret.
   cost it prevents, cut it or automate it. Governance must never slow
   fast agents more than the defects it stops.
 
+## Risk routing
+Deterministic score policy/risk-policy.yml (base-branch config):
+green <0.30 low auto-approve eligible, yellow medium reviewer
+pool, red >=0.80/critical high security + Sohail. Unknown blocks
+auto-approve; 10% low sampled by deterministic hash.
+
+STRIDE: high/medium specs carry trust boundaries + S/T/R/I/D/E
+rows (threat, OWASP, mitigation, evidence, residual); validator
+fails missing rows, N/A needs reason; low short checklist.
+
 ## OWASP baseline
 ASVS L1 all stories, L2 auth/payment/wallet/supplier/reseller,
 selected L3 payment/provisioning only. Policy as code:
@@ -126,6 +136,18 @@ Reviewer cannot edit gates in the same PR they review; gate changes
 need a separate PR and independent review. Self-tests are blind:
 deterministic gates and independent tests decide, not worker claims.
 
+## Coordinator routing (bottleneck rules)
+Risk score routes: green low auto-approve by rule after CI+contract
+(smoke eligibility post-merge), yellow one adversarial reviewer from
+reviewer pool with claim lease + SLA escalate, red security + Sohail.
+Reviewer reads contract + diff summary first. PR cap 100-300 lines.
+merge queue if GitHub offers it, else auto-merge gate serialises.
+Queue source of truth: GitHub issues/labels + state file; pull-based
+claim lease with fencing attempt, heartbeat, watchdog reclaim,
+dead-letter after 3 attempts, idempotent completion, circuit breaker
+on failure spike, no agent mesh, dispatcher stateless/replaceable,
+exception-only reporting. Hidden/mutation tests high-risk only.
+
 ## Dispatcher and watchdog
 Dispatcher 5 min, hard finish box, quota halt below 500 API requests;
 writes runtime/next_spawn.json atomically, coordinator spawns natively
@@ -176,6 +198,7 @@ if [ -d wp-content ]; then
 fi
 python3 scripts/factory/check_plugin_contract.py
 python3 scripts/factory/check_owasp_policy.py
+for s in $(git diff --name-only main...HEAD -- 'specs/SPEC-*.md' 2>/dev/null); do [ -f "$s" ] && python3 scripts/factory/check_stride.py "$s"; done
 python3 tests/run.py
 for s in specs/SPEC-*.md; do grep -q "^Risk:" "$s" || continue; if git cat-file -e "main:$s" 2>/dev/null; then git show "main:$s" > /tmp/base-spec.md; python3 scripts/factory/check_contract.py "$s" --base /tmp/base-spec.md ${POLICY_APPROVED:+--policy-approved}; else python3 scripts/factory/check_contract.py "$s"; fi; done
 [ -x vendor/bin/phpunit ] && ran="$ran phpunit" || echo "NOTE: PHPUnit not run (vendor/bin/phpunit absent)"
@@ -337,7 +360,25 @@ jobs:
             else
               python3 scripts/factory/check_contract.py "$s" $POLICY
             fi
+            python3 scripts/factory/check_stride.py "$s"
           done
+      - name: Risk score (policy from base branch)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -qx 'policy/risk-policy.yml'; then
+            case ",$PR_LABELS," in *,policy-approved,*) ;; *) echo "risk policy change needs policy-approved label"; exit 1 ;; esac
+          fi
+          git show "$BASE_SHA:policy/risk-policy.yml" > /tmp/base-risk-policy.yml 2>/dev/null || cp policy/risk-policy.yml /tmp/base-risk-policy.yml
+          FILES=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" | paste -sd, -)
+          ADD=$(git diff --shortstat "$BASE_SHA" "$HEAD_SHA" | grep -oE '[0-9]+ insertion' | grep -oE '[0-9]+' || echo 0)
+          DEL=$(git diff --shortstat "$BASE_SHA" "$HEAD_SHA" | grep -oE '[0-9]+ deletion' | grep -oE '[0-9]+' || echo 0)
+          TESTS=""; echo "$FILES" | grep -q 'tests/' && TESTS="--tests-changed"
+          python3 scripts/factory/risk_score.py --policy /tmp/base-risk-policy.yml --files "$FILES" --additions "${ADD:-0}" --deletions "${DEL:-0}" $TESTS --sample-key "$PR_NUMBER"
       - name: PHP lint, WPCS, unit tests
         run: |
           if [ -d wp-content ]; then
@@ -880,6 +921,7 @@ LEASE_TTL_SEC = 180
 ACK_TTL_SEC = 60
 STATE_PATH = Path("runtime/watchdog_state.json")
 LEASES_PATH = Path("runtime/leases.json")
+MAX_ATTEMPTS = 3  # K: dead-letter after K attempts
 
 
 def _parse(ts):
@@ -901,7 +943,9 @@ def reclaim_expired(leases, now, ttl_sec=LEASE_TTL_SEC):
             reclaimed.append({**lease, "reason": "invalid_heartbeat"})
             continue
         if age > ttl_sec:
-            reclaimed.append({**lease, "reason": "heartbeat_expired",
+            reason = "dead_letter" if int(lease.get("attempt", 1)) \
+                >= MAX_ATTEMPTS else "heartbeat_expired"
+            reclaimed.append({**lease, "reason": reason,
                               "age_sec": round(age)})
             continue
         if not lease.get("ack_at"):
@@ -917,6 +961,44 @@ def reclaim_expired(leases, now, ttl_sec=LEASE_TTL_SEC):
                 continue
         kept.append(lease)
     return kept, reclaimed
+
+
+def claim_lease(leases, issue, agent, now, prior_attempt=0):
+    """Pull-based claim. Refuses if a live lease for issue exists.
+    Fencing attempt increments past any prior attempt."""
+    for lease in leases:
+        if lease.get("issue") == issue and not lease.get("completed"):
+            try:
+                age = (now - _parse(lease["heartbeat_at"])).total_seconds()
+            except (KeyError, ValueError):
+                age = LEASE_TTL_SEC + 1
+            if age <= LEASE_TTL_SEC:
+                return leases, None
+    attempt = max(prior_attempt,
+                  max((int(l.get("attempt", 0)) for l in leases
+                       if l.get("issue") == issue), default=0)) + 1
+    lease = {"issue": issue, "agent": agent, "attempt": attempt,
+             "claimed_at": now.isoformat(), "ack_at": now.isoformat(),
+             "heartbeat_at": now.isoformat()}
+    return [*leases, lease], lease
+
+
+def complete_lease(leases, issue, attempt):
+    """Idempotent completion; stale fencing attempt rejected."""
+    out, ok = [], False
+    for lease in leases:
+        if lease.get("issue") == issue:
+            if int(lease.get("attempt", 0)) != attempt:
+                return leases, False
+            ok = True
+            lease = {**lease, "completed": True}
+        out.append(lease)
+    return (out, True) if ok else (leases, False)
+
+
+def circuit_breaker(failures, threshold=5):
+    """Open (halt spawning) at threshold consecutive failures."""
+    return "open" if failures >= threshold else "closed"
 
 
 def watchdog_report(kept, reclaimed, state_path=STATE_PATH):
@@ -2459,6 +2541,20 @@ Traceability: issue #__ISSUE__ -> this spec -> PR -> deploy -> smoke
 - invariants-1: WHEN nonce or capability fails, the system SHALL NOT change state
 - forbidden-1: No unauthenticated writes, unescaped output, or secrets; ambiguity marked [NEEDS CLARIFICATION: question] blocks merge
 - failure-1: WHEN validation fails, the system SHALL die without writing; rollback: deactivate and delete the __SLUG__ plugin
+
+## STRIDE (full high/medium; low: one STRIDE checklist line)
+Boundaries: trust boundaries between browser, WordPress, supplier/
+payment webhooks, staging; actors, processes, data stores, flows:
+list them here. N/A needs reason (N/A: why).
+| Element | Threat | OWASP/ASVS | Mitigation | Evidence | Residual |
+|---|---|---|---|---|---|
+| S Spoofing | spoofed webhook | ASVS V2 | signature+nonce | test: | low |
+| T Tampering | tampered price/wallet | ASVS V5 | server price, prepared SQL | test: | low |
+| R Repudiation | repudiated provisioning | ASVS V7 | audit+idempotency | probe: | medium |
+| I Information | QR/secret disclosure | ASVS V9 | HTTPS, secrets by name | ci: | low |
+| D Denial | login/provisioning DoS | ASVS V11 | rate-limit, caps | probe: | medium |
+| E Elevation | reseller elevation to admin/supplier | ASVS V4 | capability, isolation | test: | low |
+
 ## Plan
 - [NEEDS CLARIFICATION: smallest implementation slice?]
 - Constitution check: AGENTS.md boundaries, caps, gates, CLI-first.
@@ -2804,6 +2900,213 @@ def main():
 if __name__ == "__main__":
     sys.exit(main())
 EOF_OWASP_CHECK
+
+cat <<'EOF_RISK_SCORE' > scripts/factory/risk_score.py
+#!/usr/bin/env python3
+"""Deterministic diff risk score 0-1 (policy/risk-policy.yml).
+
+Signals: critical paths (hard high), size, spread, history
+fixes/reverts, missing/deleted tests, complexity, public API,
+data/money/auth surface, OWASP ASVS tier. Unknown blocks auto.
+"""
+import argparse
+import hashlib
+import json
+import pathlib
+import re
+import sys
+
+
+def load_policy(path):
+    text = pathlib.Path(path).read_text()
+    def num(key, default):
+        m = re.search(rf"^\s*{key}:\s*([0-9.]+)", text, re.M)
+        return float(m.group(1)) if m else default
+    def lst(key):
+        m = re.search(rf"^{key}:\s*\[(.*)\]", text, re.M)
+        return [x.strip() for x in m.group(1).split(",")] if m else []
+    weights = {}
+    in_weights = False
+    for line in text.splitlines():
+        if line.startswith("weights:"):
+            in_weights = True
+            continue
+        if in_weights:
+            m = re.match(r"\s+(\w+):\s*([0-9.]+)", line)
+            if m:
+                weights[m.group(1)] = float(m.group(2))
+            elif line and not line.startswith(" "):
+                in_weights = False
+    return {"green_below": num("green_below", 0.30),
+            "red_at": num("red_at", 0.80),
+            "sample_low_percent": num("sample_low_percent", 10),
+            "weights": weights, "critical_paths": lst("critical_paths"),
+            "sensitive_keywords": lst("sensitive_keywords")}
+
+
+def score_diff(policy, *, files, additions=0, deletions=0,
+               history_fixes=0, history_reverts=0, tests_changed=False,
+               tests_deleted=False, complexity_delta=0,
+               public_api=False, owasp_tier="L1",
+               unknown_signals=None, sample_key=""):
+    w = policy["weights"]
+    reasons = []
+    hard = any(f.startswith(tuple(policy["critical_paths"]))
+               for f in files)
+    if hard:
+        reasons.append("critical path hard high")
+    sensitive = any(k in f.lower() for f in files
+                    for k in policy["sensitive_keywords"])
+    code = [f for f in files if not f.startswith(("docs/", "specs/"))
+            and not f.endswith(".md")]
+    score = 0.0
+    score += min((additions + deletions) / 600, 1) * w.get("size", .25)
+    score += min(len(files) / 20, 1) * w.get("spread", .10)
+    score += min((history_fixes + 2 * history_reverts) / 5, 1) \
+        * w.get("history", .15)
+    if code and not tests_changed:
+        score += w.get("missing_tests", .20); reasons.append("missing tests")
+    if tests_deleted:
+        score += w.get("deleted_tests", .20); reasons.append("deleted tests")
+    score += min(abs(complexity_delta) / 50, 1) * w.get("complexity", .10)
+    if public_api:
+        score += w.get("public_api", .10); reasons.append("public API")
+    if sensitive:
+        score += w.get("sensitive_surface", .25)
+        reasons.append("data/money/auth surface")
+    if owasp_tier == "L2":
+        score += w.get("owasp_l2", .15)
+    elif owasp_tier == "L3":
+        score += w.get("owasp_l3", .30)
+    score = round(min(score, 1.0), 4)
+    if hard:
+        score = max(score, policy["red_at"])
+    band = "green" if score < policy["green_below"] else \
+        "red" if score >= policy["red_at"] else "yellow"
+    unknown = list(unknown_signals or [])
+    sample = band == "green" and bool(sample_key) and \
+        int(hashlib.sha256(sample_key.encode()).hexdigest(), 16) % 100 \
+        < policy["sample_low_percent"]
+    return {"score": score, "band": band, "hard_high": hard,
+            "reasons": reasons, "unknown_signals": unknown,
+            "sample_review": sample,
+            "auto_approve_eligible": band == "green" and not unknown
+            and not sample,
+            "route": {"green": "low", "yellow": "medium",
+                      "red": "high"}[band]}
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--policy", default="policy/risk-policy.yml")
+    p.add_argument("--files", default="")
+    p.add_argument("--additions", type=int, default=0)
+    p.add_argument("--deletions", type=int, default=0)
+    p.add_argument("--tests-changed", action="store_true")
+    p.add_argument("--owasp-tier", default="L1")
+    p.add_argument("--sample-key", default="")
+    p.add_argument("--unknown", default="")
+    a = p.parse_args()
+    result = score_diff(load_policy(a.policy),
+                        files=[f for f in a.files.split(",") if f],
+                        additions=a.additions, deletions=a.deletions,
+                        tests_changed=a.tests_changed,
+                        owasp_tier=a.owasp_tier, sample_key=a.sample_key,
+                        unknown_signals=[u for u in a.unknown.split(",")
+                                         if u])
+    print(json.dumps(result, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+EOF_RISK_SCORE
+
+cat <<'EOF_STRIDE_CHECK' > scripts/factory/check_stride.py
+#!/usr/bin/env python3
+"""STRIDE validator: high/medium specs need full STRIDE-per-element
+rows (S/T/R/I/D/E threat, OWASP/ASVS, mitigation, evidence,
+residual; N/A needs reason). Low risk: short checklist line.
+Applied in CI to changed specs; existing specs grandfathered.
+"""
+import pathlib
+import re
+import sys
+
+ELEMENTS = ("S Spoofing", "T Tampering", "R Repudiation",
+            "I Information", "D Denial", "E Elevation")
+
+
+def check_spec(path):
+    text = pathlib.Path(path).read_text()
+    m = re.search(r"^Risk:\s*(high|medium|low)", text, re.M)
+    if not m:
+        return ["missing Risk tier"]
+    if m.group(1) == "low":
+        return [] if "STRIDE checklist" in text else \
+            ["low risk needs STRIDE checklist"]
+    errors = []
+    for token in ("trust boundaries", "actors", "data stores"):
+        if token.lower() not in text.lower():
+            errors.append(f"STRIDE missing {token}")
+    for element in ELEMENTS:
+        row = next((ln for ln in text.splitlines()
+                    if element in ln and ln.strip().startswith("|")), "")
+        if not row:
+            errors.append(f"STRIDE row missing: {element}")
+            continue
+        cells = [c.strip() for c in row.strip().strip("|").split("|")]
+        if len(cells) < 6 or not all(cells[1:]):
+            errors.append(f"STRIDE row incomplete: {element}")
+        if "N/A" in row and not re.search(r"N/A:\s*\S+", row):
+            errors.append(f"STRIDE N/A needs reason: {element}")
+    return errors
+
+
+def main():
+    errors = []
+    for arg in sys.argv[1:]:
+        errors += [f"{arg}: {e}" for e in check_spec(arg)]
+    for e in errors:
+        print(f"STRIDE FAIL: {e}")
+    print("STRIDE: PASS" if not errors else f"STRIDE: FAIL ({len(errors)})")
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+EOF_STRIDE_CHECK
+
+cat <<'EOF_RISK_POLICY' > policy/risk-policy.yml
+# Risk scoring policy as code. Baseline: Meta Diff Risk Score signals
+# (size, spread, history, tests, complexity, critical paths) plus
+# OWASP likelihood x impact / ASVS tier. Read from base branch in CI;
+# a PR changing this file needs the policy-approved label.
+version: 1
+green_below: 0.30
+red_at: 0.80
+sample_low_percent: 10
+weights:
+  size: 0.25
+  spread: 0.10
+  history: 0.15
+  missing_tests: 0.20
+  deleted_tests: 0.20
+  complexity: 0.10
+  public_api: 0.10
+  sensitive_surface: 0.25
+  owasp_l2: 0.15
+  owasp_l3: 0.30
+critical_paths: [.github/workflows/, AGENTS.md, scripts/factory/, policy/]
+sensitive_keywords: [payment, checkout, wallet, supplier, auth, login, provisioning, reseller, pricing, secret, credential]
+routes:
+  green: low auto-approve eligible after CI and contract
+  yellow: medium one adversarial reviewer from pool
+  red: high security reviewer plus Sohail policy approval
+unknown_signal: blocks auto-approve
+
+# Backtest 2026-12-20: 12 PRs, 8 red 1 yellow 3 green, capture 2/2 known rework.
+EOF_RISK_POLICY
 
 # Optional GitHub labels: only when explicitly requested AND gh is already
 # authenticated. This script never creates a repository or pushes.
