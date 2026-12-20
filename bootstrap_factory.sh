@@ -349,7 +349,7 @@ jobs:
         run: |
           POLICY=""
           case ",$PR_LABELS," in *,policy-approved,*) POLICY="--policy-approved" ;; esac
-          SPECS=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" -- 'specs/SPEC-*.md')
+          SPECS=$(git diff --name-only --no-renames "$BASE_SHA" "$HEAD_SHA" -- 'specs/SPEC-*.md')
           if [ -z "$SPECS" ]; then echo "No spec changed; contract step skipped"; exit 0; fi
           for s in $SPECS; do
             if [ ! -f "$s" ]; then echo "CONTRACT FAIL: $s deleted"; exit 1; fi
