@@ -7,7 +7,7 @@ auto_approve_enabled: false
 mode: shadow
 allowlist_categories: [docs, tests, css, copy]
 disqualifiers: [hook, sql, options, meta, capability, nonce, rest, ajax]
-shadow_calibration: score 50-100 real PRs plus seeded defects; enable only with 0 security false negatives and owner approval
+shadow_calibration: 15-25 synthetic red-team trap PRs plus real PRs; any trap below 0.30 blocks auto-approve; enable only 0 security false negatives and owner approval
 green_below: 0.30
 red_at: 0.80
 sample_low_percent: 10
