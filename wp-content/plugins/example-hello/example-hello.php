@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Register the settings page. Capability gates viewing and saving.
  */
-function example_hello_add_page() {
+function example_hello_add_page(): void {
 	add_options_page(
 		esc_html__( 'Example Hello', 'example-hello' ),
 		esc_html__( 'Example Hello', 'example-hello' ),
@@ -29,7 +29,7 @@ add_action( 'admin_menu', 'example_hello_add_page' );
 /**
  * Handle the form. Capability and nonce verified before any write.
  */
-function example_hello_handle_save() {
+function example_hello_handle_save(): void {
 	if ( ! isset( $_POST['example_hello_nonce'] ) ) {
 		return;
 	}
@@ -50,7 +50,7 @@ add_action( 'admin_init', 'example_hello_handle_save' );
 /**
  * Render the screen. Capability checked before any output; escaped.
  */
-function example_hello_render_page() {
+function example_hello_render_page(): void {
 	if ( ! current_user_can( 'manage_options' ) ) {
 		wp_die( esc_html__( 'Unauthorized.', 'example-hello' ) );
 	}
@@ -72,7 +72,7 @@ function example_hello_render_page() {
 /**
  * Hello marker shortcode and footer marker for staging smoke.
  */
-function example_hello_marker() {
+function example_hello_marker(): string {
 	return '<p data-example-hello="1">' .
 		esc_html__( 'Hello from example-hello', 'example-hello' ) . '</p>';
 }
@@ -81,7 +81,7 @@ add_shortcode( 'example_hello', 'example_hello_marker' );
 /**
  * Print the hello marker in the footer (escaped, no user input).
  */
-function example_hello_footer() {
+function example_hello_footer(): void {
 	echo wp_kses_post( example_hello_marker() );
 }
 add_action( 'wp_footer', 'example_hello_footer' );

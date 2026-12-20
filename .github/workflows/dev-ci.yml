@@ -90,12 +90,13 @@ jobs:
           echo "binary route (advisory, reviewer routing):"; mapfile -d "" -t F < <(git diff --name-only -z "$BASE_SHA" "$HEAD_SHA"); python3 scripts/factory/binary_risk.py "${F[@]}" < /tmp/pr.diff
           POLICY=""; case ",$PR_LABELS," in *,policy-approved,*) POLICY="--policy-approved" ;; esac
           git show "$BASE_SHA:scripts/factory/sabotage_suite.py" > /tmp/base_sabotage.py 2>/dev/null || cp scripts/factory/sabotage_suite.py /tmp/base_sabotage.py; grep -q __main__ /tmp/base_sabotage.py || { echo "base detector has no CLI (first introduction, head detector + policy + security review)"; cp scripts/factory/sabotage_suite.py /tmp/base_sabotage.py; }; python3 /tmp/base_sabotage.py /tmp/pr.diff "$FILES" $POLICY
-      - name: PHP lint, WPCS, unit tests
+      - name: PHP lint, WPCS, PHPStan, unit tests
         run: |
           if [ -d wp-content ]; then
             find wp-content -name '*.php' -print0 | xargs -0 -r -n1 php -l
             composer install --no-interaction --prefer-dist
             composer run lint
+            composer run phpstan
           fi
           python3 scripts/factory/check_plugin_contract.py
           python3 scripts/factory/check_owasp_policy.py

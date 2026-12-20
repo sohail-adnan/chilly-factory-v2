@@ -15,12 +15,19 @@ if ( ! defined( 'ABSPATH' ) ) {
 define( 'EXAMPLE_HELLO_V2_SCHEMA_VERSION', 2 );
 
 /**
+ * Code schema version for this build; rollback builds lower the constant.
+ */
+function example_hello_v2_code_schema_version(): int {
+	return EXAMPLE_HELLO_V2_SCHEMA_VERSION;
+}
+
+/**
  * Migrate stored schema to the code schema, forward or reverse.
  * Idempotent: running on every load changes state only when versions differ.
  */
-function example_hello_v2_migrate() {
+function example_hello_v2_migrate(): void {
 	$stored = (int) get_option( 'example_hello_v2_schema_version', 0 );
-	$code   = EXAMPLE_HELLO_V2_SCHEMA_VERSION;
+	$code   = example_hello_v2_code_schema_version();
 	if ( $stored === $code ) {
 		return;
 	}
@@ -40,7 +47,7 @@ add_action( 'plugins_loaded', 'example_hello_v2_migrate' );
  *
  * @return string Escaped marker HTML.
  */
-function example_hello_v2_marker() {
+function example_hello_v2_marker(): string {
 	$stored = (int) get_option( 'example_hello_v2_schema_version', 0 );
 	$marker = get_option( 'example_hello_v2_marker', '' ) ? 'present' : 'absent';
 	return '<p class="v2-hello" data-v2-hello="1"'
@@ -55,7 +62,7 @@ add_shortcode( 'v2_hello', 'example_hello_v2_marker' );
 /**
  * Print the marker in the footer so homepage smoke can read schema state.
  */
-function example_hello_v2_footer() {
+function example_hello_v2_footer(): void {
 	echo wp_kses_post( example_hello_v2_marker() );
 }
 add_action( 'wp_footer', 'example_hello_v2_footer' );
@@ -63,7 +70,7 @@ add_action( 'wp_footer', 'example_hello_v2_footer' );
 /**
  * Send the hello header.
  */
-function example_hello_v2_header() {
+function example_hello_v2_header(): void {
 	if ( ! headers_sent() ) {
 		header( 'X-V2-Hello: example-hello-v2/1.2.0' );
 	}

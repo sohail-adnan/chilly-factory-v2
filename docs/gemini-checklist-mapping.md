@@ -14,10 +14,10 @@ No additions. Auto-approve OFF: Gemini conditions not proven.
 |7 card payment example|n-a+partial|example only, dry-run; idempotency invariants reference model, no PSP/live|
 |8 Rust build example|n-a|red-test-first implemented in PHP/Python|
 |9 contract template repeat|partial|same as 6|
-|10 WP Rust principles|partial|strict_types templates/value objects/WPCS; PHPStan/Psalm missing|
+|10 WP Rust principles|partial|strict_types templates/value objects/WPCS; PHPStan level 6 sync gate (#68), Psalm missing|
 |11 gaps/bottlenecks|partial|sync/async split, hook isolation rules; Postgres clauses n-a MySQL/WP, advisory lock not implemented|
 |12 STRIDE/OWASP in contract|conflict|STRIDE high/new-boundary, ASVS scaffold baseline per earlier cut vs embed-every-story here|
-|13 sync/async loops|partial|dev-ci sync cancel-in-progress, staging async serialized; PHPStan/Psalm missing, digest deploy missing FTPS|
+|13 sync/async loops|partial|dev-ci sync cancel-in-progress incl PHPStan (#68), staging async serialized; Psalm missing, digest deploy missing FTPS|
 |14 24/7 queues DLQ no human|partial+conflict|dispatcher DLQ/circuit frozen; human policy retained owner guardrail|
 |15 webhook then polling|partial|5-min dispatcher; webhook receiver missing, superseded by 24 in Gemini|
 |16 Woo/Postgres example|n-a+partial|Postgres example; WP CRUD/HPOS documented, not implemented slice|
@@ -54,5 +54,5 @@ No additions. Auto-approve OFF: Gemini conditions not proven.
 |47 consolidated starter kit|partial|repo equivalent pieces; FastAPI/LangGraph/OPA/OTel kit not adopted|
 |48 friction/async gate|partial|async gate split; flake/patch-limit/latency/prompt-drift risks recorded, pass rate unmeasured|
 Blockers: five test2 secrets (CI deploy/stateful rollback/smoke),
-live sabotage/3-PR/metered proof, PHPStan, OpenAPI, telemetry
+live sabotage/metered proof, OpenAPI, telemetry; PHPStan #68, 3-PR stress #68
 collector. V1 paused untouched, live parked, dry-run.

@@ -89,7 +89,8 @@ COMPILED = [(re.compile(p, re.I), why) for p, why in FORBIDDEN]
 # No suffix whitelist: extensionless scripts and includes (.inc, .phtml,
 # .php5, .ts, .txt, ...) are executable/config text too, so every text
 # file outside the excluded dirs is scanned, NUL bytes included.
-EXCLUDED_DIRS = {".git", "__pycache__", ".pytest_cache", "node_modules"}
+# vendor/node_modules: gitignored third-party deps, not repo code (trivy/gitleaks scan them)
+EXCLUDED_DIRS = {".git", "__pycache__", ".pytest_cache", "node_modules", "vendor"}
 EXCLUDED_PATHS = {("docs", "dashboard")}  # generated dashboard output
 
 
@@ -363,6 +364,7 @@ class CheckoutGuardrailTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for rel in (".git/hooks/x.py", "a/__pycache__/x.py",
+                        "vendor/phpstan/phpstan.phar",
                         "docs/dashboard/x.json"):
                 path = root / rel
                 path.parent.mkdir(parents=True, exist_ok=True)

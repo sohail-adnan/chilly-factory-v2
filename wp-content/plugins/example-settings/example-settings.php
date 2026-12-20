@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Register the settings page under Settings.
  */
-function example_settings_add_page() {
+function example_settings_add_page(): void {
 	add_options_page(
 		esc_html__( 'Example Settings', 'example-settings' ),
 		esc_html__( 'Example Settings', 'example-settings' ),
@@ -31,7 +31,7 @@ add_action( 'admin_menu', 'example_settings_add_page' );
  *
  * Capability and nonce are verified before any write.
  */
-function example_settings_handle_save() {
+function example_settings_handle_save(): void {
 	if ( ! isset( $_POST['example_settings_nonce'] ) ) {
 		return;
 	}
@@ -61,7 +61,7 @@ add_action( 'admin_init', 'example_settings_handle_save' );
 /**
  * Render the settings screen. Capability checked before any output.
  */
-function example_settings_render_page() {
+function example_settings_render_page(): void {
 	if ( ! current_user_can( 'manage_options' ) ) {
 		wp_die( esc_html__( 'Unauthorized.', 'example-settings' ) );
 	}
