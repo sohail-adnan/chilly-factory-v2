@@ -17,6 +17,7 @@ LEASE_TTL_SEC = 180
 ACK_TTL_SEC = 60
 STATE_PATH = Path("runtime/watchdog_state.json")
 LEASES_PATH = Path("runtime/leases.json")
+MAX_ATTEMPTS = 3  # K: dead-letter after K attempts
 
 
 def _parse(ts):
@@ -38,7 +39,9 @@ def reclaim_expired(leases, now, ttl_sec=LEASE_TTL_SEC):
             reclaimed.append({**lease, "reason": "invalid_heartbeat"})
             continue
         if age > ttl_sec:
-            reclaimed.append({**lease, "reason": "heartbeat_expired",
+            reason = "dead_letter" if int(lease.get("attempt", 1)) \
+                >= MAX_ATTEMPTS else "heartbeat_expired"
+            reclaimed.append({**lease, "reason": reason,
                               "age_sec": round(age)})
             continue
         if not lease.get("ack_at"):
@@ -54,6 +57,44 @@ def reclaim_expired(leases, now, ttl_sec=LEASE_TTL_SEC):
                 continue
         kept.append(lease)
     return kept, reclaimed
+
+
+def claim_lease(leases, issue, agent, now, prior_attempt=0):
+    """Pull-based claim. Refuses if a live lease for issue exists.
+    Fencing attempt increments past any prior attempt."""
+    for lease in leases:
+        if lease.get("issue") == issue and not lease.get("completed"):
+            try:
+                age = (now - _parse(lease["heartbeat_at"])).total_seconds()
+            except (KeyError, ValueError):
+                age = LEASE_TTL_SEC + 1
+            if age <= LEASE_TTL_SEC:
+                return leases, None
+    attempt = max(prior_attempt,
+                  max((int(l.get("attempt", 0)) for l in leases
+                       if l.get("issue") == issue), default=0)) + 1
+    lease = {"issue": issue, "agent": agent, "attempt": attempt,
+             "claimed_at": now.isoformat(), "ack_at": now.isoformat(),
+             "heartbeat_at": now.isoformat()}
+    return [*leases, lease], lease
+
+
+def complete_lease(leases, issue, attempt):
+    """Idempotent completion; stale fencing attempt rejected."""
+    out, ok = [], False
+    for lease in leases:
+        if lease.get("issue") == issue:
+            if int(lease.get("attempt", 0)) != attempt:
+                return leases, False
+            ok = True
+            lease = {**lease, "completed": True}
+        out.append(lease)
+    return (out, True) if ok else (leases, False)
+
+
+def circuit_breaker(failures, threshold=5):
+    """Open (halt spawning) at threshold consecutive failures."""
+    return "open" if failures >= threshold else "closed"
 
 
 def watchdog_report(kept, reclaimed, state_path=STATE_PATH):
