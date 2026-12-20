@@ -19,6 +19,20 @@ const views = [
 ];
 
 async function checkSearchFixture(page, view) {
+  let failNext = false;
+  let lastBody = "";
+  await page.route("**/admin-ajax.php", async (route) => {
+    lastBody = route.request().postData() || "";
+    if (failNext) { failNext = false; return route.abort(); }
+    const q = new URLSearchParams(lastBody).get("q") || "";
+    const data = q.includes("alp")
+      ? [{ title: "Alpha Post", url: "https://example.invalid/alpha" }]
+      : [];
+    return route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ success: true, data }),
+    });
+  });
   await page.goto(pathToFileURL(fixturePath).href, {
     waitUntil: "domcontentloaded",
     timeout: 20000,
@@ -27,17 +41,25 @@ async function checkSearchFixture(page, view) {
   const total = await items.count();
   if (total < 3) throw new Error(`Fixture items missing (${view.name}): ${total}`);
   await page.fill("[data-search-input]", "alp");
-  const filtered = await items.count();
-  const firstText = (await items.first().textContent()) || "";
-  if (filtered !== 1 || !/alpha/i.test(firstText)) {
-    throw new Error(
-      `Instant filter failed (${view.name}): ${filtered} visible, first="${firstText}"`,
-    );
+  await page.waitForFunction(
+    () => document.querySelector("[data-search-item]")?.textContent.includes("Alpha Post"),
+    null, { timeout: 5000 },
+  );
+  if (!lastBody.includes("action=example_search") ||
+      !lastBody.includes("_ajax_nonce=fixture-nonce")) {
+    throw new Error(`AJAX nonce/action missing (${view.name}): ${lastBody}`);
   }
+  failNext = true;
+  await page.fill("[data-search-input]", "bet");
+  await page.waitForFunction(
+    () => document.querySelector("[data-search-item]")?.textContent.trim() === "Beta",
+    null, { timeout: 5000 },
+  );
   await page.fill("[data-search-input]", "no-such-item-zzz");
-  if ((await items.count()) !== 0) {
-    throw new Error(`Empty-result filter failed (${view.name})`);
-  }
+  await page.waitForFunction(
+    () => document.querySelectorAll("[data-search-item]").length === 0,
+    null, { timeout: 5000 },
+  );
   const emptyVisible = await page.locator("[data-search-empty]:visible").count();
   if (emptyVisible !== 1) throw new Error(`Empty state missing (${view.name})`);
   await page.fill("[data-search-input]", "");
