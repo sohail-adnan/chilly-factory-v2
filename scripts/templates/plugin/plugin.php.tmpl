@@ -1,0 +1,70 @@
+<?php
+/**
+ * Plugin Name: __TITLE__
+ * Description: Scaffolded plugin (SPEC-__ISSUE__). Tighten before use.
+ * Version: 0.1.0
+ * Text Domain: __SLUG__
+ *
+ * @package __PREFIX__
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Register the settings page. Capability gates viewing and saving.
+ */
+function __PREFIX___add_page() {
+	add_options_page(
+		esc_html__( '__TITLE__', '__SLUG__' ),
+		esc_html__( '__TITLE__', '__SLUG__' ),
+		'manage_options',
+		'__SLUG__',
+		'__PREFIX___render_page'
+	);
+}
+add_action( 'admin_menu', '__PREFIX___add_page' );
+
+/**
+ * Handle the form. Capability and nonce verified before any write.
+ */
+function __PREFIX___handle_save() {
+	if ( ! isset( $_POST['__PREFIX___nonce'] ) ) {
+		return;
+	}
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( esc_html__( 'Unauthorized.', '__SLUG__' ) );
+	}
+	$nonce = sanitize_text_field( wp_unslash( $_POST['__PREFIX___nonce'] ) );
+	if ( ! wp_verify_nonce( $nonce, '__PREFIX___save' ) ) {
+		wp_die( esc_html__( 'Invalid nonce.', '__SLUG__' ) );
+	}
+	$label = isset( $_POST['__PREFIX___label'] )
+		? sanitize_text_field( wp_unslash( $_POST['__PREFIX___label'] ) )
+		: '';
+	update_option( '__PREFIX___label', $label );
+}
+add_action( 'admin_init', '__PREFIX___handle_save' );
+
+/**
+ * Render the screen. Capability checked before any output; escaped.
+ */
+function __PREFIX___render_page() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( esc_html__( 'Unauthorized.', '__SLUG__' ) );
+	}
+	$label = (string) get_option( '__PREFIX___label', '' );
+	?>
+	<div class="wrap">
+		<h1><?php echo esc_html__( '__TITLE__', '__SLUG__' ); ?></h1>
+		<form method="post" action="">
+			<?php wp_nonce_field( '__PREFIX___save', '__PREFIX___nonce' ); ?>
+			<input type="text" name="__PREFIX___label"
+				value="<?php echo esc_attr( $label ); ?>" />
+			<p><?php echo esc_html( $label ); ?></p>
+			<?php submit_button( esc_html__( 'Save', '__SLUG__' ) ); ?>
+		</form>
+	</div>
+	<?php
+}
