@@ -76,6 +76,12 @@ class TestScaffold(unittest.TestCase):
         self.assertIn("check_plugin_contract.py",
                       (ROOT / "scripts/local_ci.sh").read_text())
 
+    def test_bootstrap_mirrors_scaffold(self):
+        boot = (ROOT / "bootstrap_factory.sh").read_text()
+        for marker in ("EOF_SCAFFOLD", "EOF_PLUGIN_GATE", "EOF_TPL_PHP",
+                       "EOF_TPL_SPEC", "EOF_TPL_TEST"):
+            self.assertIn(marker, boot)
+
 
 if __name__ == "__main__":
     unittest.main()
