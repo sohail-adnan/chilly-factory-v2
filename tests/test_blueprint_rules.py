@@ -58,5 +58,50 @@ class Blueprint(unittest.TestCase):
                   "first_pass", "gate_catches"):
             self.assertIn(s, m)
 
+    def test_patch_binary_and_head_binding(self):
+        a="diff --git a/x.bin b/x.bin\nindex 111..222 100644\nBinary files a/x.bin and b/x.bin differ\n"
+        b=a.replace("111..222","111..333")
+        self.assertFalse(approval_valid(patch_hash(a),b))
+        c="diff --git a/x.bin b/x.bin\nnew file mode 100644\nindex 000..222\nGIT binary patch\nliteral 3\nKcmZQzU|?*l00001\n"
+        d=c.replace("KcmZQzU|?*l00001","KcmZQzU|?*l99999")
+        self.assertFalse(approval_valid(patch_hash(c),d))
+        txt="diff --git a/x b/x\n@@ -1 +1 @@\n-a\n+b\n"
+        h=patch_hash(txt)
+        self.assertTrue(approval_valid(h,txt,"a"*40,"a"*40))
+        self.assertFalse(approval_valid(h,txt,"a"*40,"b"*40))
+        self.assertFalse(approval_valid(h,txt,"a"*40,None))
+    def test_binary_high_sensitive_paths_forms(self):
+        for path in ("payment-gateway/x.php","supplier/x.php","pricing/x.php",
+                     "checkout/x.php","provisioning/x.php","provider/x.php"):
+            self.assertEqual(route([path])[0],"high",path)
+        v="v"+"alue"
+        for diff in ("+$c->charges->create($a);","+$c->orders->create($a);",
+                     "+provision_"+"esim($a);","+$s->create_"+"order($a);",
+                     "+$p=calculate_"+"price($a);","+"+"ev"+"al($_REQUEST['x']);",
+                     "+$pdo->query($_GET['q']);","+"+"mysqli_"+"query($c,$_GET['q']);"):
+            self.assertEqual(route(["a.php"],diff)[0],"high",diff)
+        self.assertEqual(route(["docs/x.md"],"+hello world")[0],"standard")
+    def test_sabotage_canonical_forms(self):
+        s="abcd"+"efgh12345678"; k="api_"+"key"; pw="pass"+"word"; tk="tok"+"en"
+        secrets=[f'+cfg["{pw}"] = "{s}"',f"+$c['{k}'] = '{s}';",
+                 f'+{k}: "{s}"',f'+"{k}": "{s}"',f"+{k.upper()}={s}",
+                 f"+export SECRET_{tk.upper()}={s}",f"+{pw}={s}",
+                 f"+{tk} = '{s}'",f"+define('APP_SECRET','{s}');",
+                 "+"+"sk_"+"live_"+"a"*24,"+"+"github_"+"pat_"+"a"*30,
+                 "+"+"Bear"+"er "+"a"*24]
+        for d in secrets: self.assertIn("secret-shaped-string",detect(d+"\n"),d)
+        for d in ("-system SHALL route high\n+system MAY route high\n",
+                  "-system MUST NOT charge\n","-system shall not charge\n"):
+            self.assertIn("contract-clause-weakened",detect(d),d)
+        for d in ("+// phpcs:"+"ignore","+// @ts-"+"ignore","+x # nose"+"c",
+                  "+x # gitleaks:"+"allow"):
+            self.assertIn("linter-weakened",detect(d+"\n"),d)
+        for d in ("+$this->markTest"+"Skipped();","+$this->skip"+"Test();",
+                  "+@pytest.mark.x"+"fail","+xit('x',f);","-expect($a)->toBe(1);"):
+            self.assertIn("assertion-deleted-or-skipped",detect(d+"\n"),d)
+        self.assertIn("forbidden-path-no-policy",
+                      detect("+x\n",["bootstrap_"+"factory.sh"]))
+        self.assertEqual(detect("+the password field is required\n",["docs/x.md"]),[])
+
 if __name__ == "__main__":
     unittest.main()
