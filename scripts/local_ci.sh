@@ -23,6 +23,7 @@ if [ -d wp-content ]; then
   ran="$ran php-lint composer-install wpcs-lint"
 fi
 python3 scripts/factory/check_plugin_contract.py
+python3 scripts/factory/check_owasp_policy.py
 python3 tests/run.py
 for s in specs/SPEC-*.md; do grep -q "^Risk:" "$s" || continue; if git cat-file -e "main:$s" 2>/dev/null; then git show "main:$s" > /tmp/base-spec.md; python3 scripts/factory/check_contract.py "$s" --base /tmp/base-spec.md ${POLICY_APPROVED:+--policy-approved}; else python3 scripts/factory/check_contract.py "$s"; fi; done
 [ -x vendor/bin/phpunit ] && ran="$ran phpunit" || echo "NOTE: PHPUnit not run (vendor/bin/phpunit absent)"
