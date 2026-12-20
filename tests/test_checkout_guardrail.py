@@ -41,13 +41,17 @@ FORBIDDEN = [
      r"|checkouts?(?:[_.-]sessions?)?|customers?|invoices?|refunds?"
      r"|subscriptions?|payouts?|transfers?|captures?|authorizations?)"
      r"[_.-]?(?:create|submit|execute|process|complete|capture|confirm"
-     r"|authorize|authorise|void)"
+     r"|authorize|authorise|void|refund)"
      r"|(?:create|submit|execute|process|complete|charge|capture|confirm"
      r"|refund|issue)[_-]?"
-     r"(?:charges?|payments?|customers?|provisions?|orders?|checkouts?"
+     r"(?:charges?|payment[_-]?intents?|payment[_-]?methods?"
+     r"|setup[_-]?intents?|payment[_-]?links?|payments?|customers?"
+     r"|provisions?|orders?|checkouts?"
      r"|sessions?|invoices?|refunds?|subscriptions?|payouts?|transfers?)"
-     r"|(?:charges?|payment[_-]?intents?|invoices?|refunds?"
-     r"|subscriptions?|customers?|payouts?)::(?:create|capture|confirm)"
+     r"|(?:charges?|payment[_-]?intents?|payment[_-]?methods?"
+     r"|setup[_-]?intents?|payment[_-]?links?|invoices?|refunds?"
+     r"|subscriptions?|customers?|payouts?|transfers?)"
+     r"::(?:create|capture|confirm)"
      r"|(?:provision[_-]?esim|esim[_-]?provision)|provision|checkout)\s*\(",
      "live charge/provision call"),
     (r"\b(stripe|paypal|nowpayments)\b[^\n]{0,60}?"
@@ -218,11 +222,24 @@ class CheckoutGuardrailTest(unittest.TestCase):
             "confirmPayment(x)": live,
             "refundPayment(x)": live,
             "issueRefund(x)": live,
+            # Reviewer finite list: verb-first compound nouns.
+            "createPaymentIntent(x)": live,
+            "createPaymentMethod(x)": live,
+            "createSetupIntent(x)": live,
+            "createPaymentLink(x)": live,
+            # Reviewer finite list: noun-first refund on captures.
+            "captures.refund(x)": live,
+            "payments.captures.refund(x)": live,
             # PHP SDK static canonical forms.
             "Charge::create(x)": live,
             "PaymentIntent::create(x)": live,
             "Invoice::create(x)": live,
             "Refund::create(x)": live,
+            # Reviewer finite list: PHP static compound nouns.
+            "Transfer::create(x)": live,
+            "PaymentMethod::create(x)": live,
+            "SetupIntent::create(x)": live,
+            "PaymentLink::create(x)": live,
         }
         for snippet, why in shapes.items():
             with self.subTest(snippet=snippet):
@@ -237,7 +254,10 @@ class CheckoutGuardrailTest(unittest.TestCase):
                         "Capture payment and charge customer steps are off.",
                         "Checkout sessions, invoices and refunds are off.",
                         "Customers, subscriptions and payouts stay dry-run.",
-                        "Confirm payment and issue refund steps are disabled."):
+                        "Confirm payment and issue refund steps are disabled.",
+                        "Transfer, payment method and payment link creation is off.",
+                        "Create payment intent or setup intent steps are off.",
+                        "Captures refund steps are disabled in dry-run."):
             with self.subTest(snippet=snippet):
                 self.assertEqual(find_violations(snippet), [])
 
