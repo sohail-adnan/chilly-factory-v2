@@ -1,5 +1,4 @@
 # Factory v2 Constitution (isolated pilot)
-
 ## Commands
 - New slice: `bash scripts/new_slice <slug> <issue>` (contract+test+scaffold)
 - Full local CI: `bash scripts/local_ci.sh` before opening a pull request
@@ -8,7 +7,6 @@
 - Tests: `python3 tests/run.py` · QA: Playwright CLI (mobile/desktop, light/dark)
 - Detail on demand: skills/ (contract-proof, security-review),
   .github/instructions/ (path-specific), docs/, specs/README.md
-
 ## Boundaries
 ### Always
 - Contract first: specs/SPEC-<issue>.md, red test, then code. Mark
@@ -145,4 +143,7 @@ only; ASVS baseline in scaffold/static; Playwright matrix UI-change only,
 backend API smoke; mutation nightly/pure financial only; declared areas
 + hook surface, material ambiguity only; human contract sign-off
 medium/high batch; invariant suite tests/test_financial_invariants.py;
-metering policy/metering-schema.json; gate ROI cut after 30-50 stories.
+metering policy/metering-schema.json; cheap catastrophic guards
+unconditional, ROI only slow/noisy heuristic gates; freeze primitives
+do not rip out; trap PRs <0.30 block auto-approve; stateful rollback
+proof before CI auto-deploy unblock. Detail docs/second-opinion-cuts.md
