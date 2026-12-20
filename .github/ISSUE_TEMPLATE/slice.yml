@@ -14,7 +14,7 @@ body:
     id: contract
     attributes:
       label: Contract clauses
-      description: "requires-1 / ensures-1 / forbidden-1 (high adds invariants + failure with rollback). Ambiguity: [NEEDS CLARIFICATION: question] blocks the ready label."
+      description: "requires-1 / ensures-1 / forbidden-1 (high adds invariants + failure with rollback). Material ambiguity [NEEDS CLARIFICATION: question] only (money/data/security/external) blocks ready; implementation detail builder resolves and records. Medium/high need human contract sign-off batch."
       placeholder: |
         - requires-1: WHEN ..., the system SHALL ...
         - ensures-1: WHEN ..., the system SHALL ...
@@ -29,9 +29,9 @@ body:
   - type: input
     id: paths
     attributes:
-      label: Paths
-      description: "Declared paths for the dispatcher overlap guard."
-      placeholder: "Paths: wp-content/plugins/example-x, tests/test_example_x.py"
+      label: Declared areas + hook surface
+      description: "Declared areas and hook surface for overlap guard; builder may adjust inside area with evidence."
+      placeholder: "Paths: wp-content/plugins/example-x, tests/test_example_x.py\nHook surface: none"
     validations: {required: true}
   - type: textarea
     id: evidence

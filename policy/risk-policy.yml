@@ -2,7 +2,12 @@
 # (size, spread, history, tests, complexity, critical paths) plus
 # OWASP likelihood x impact / ASVS tier. Read from base branch in CI;
 # a PR changing this file needs the policy-approved label.
-version: 1
+version: 2
+auto_approve_enabled: false
+mode: shadow
+allowlist_categories: [docs, tests, css, copy]
+disqualifiers: [hook, sql, options, meta, capability, nonce, rest, ajax]
+shadow_calibration: 15-25 synthetic red-team trap PRs plus real PRs; any trap below 0.30 blocks auto-approve; enable only 0 security false negatives and owner approval
 green_below: 0.30
 red_at: 0.80
 sample_low_percent: 10
@@ -20,7 +25,7 @@ weights:
 critical_paths: [.github/workflows/, AGENTS.md, scripts/factory/, policy/]
 sensitive_keywords: [payment, checkout, wallet, supplier, auth, login, provisioning, reseller, pricing, secret, credential]
 routes:
-  green: low auto-approve eligible after CI and contract
+  green: shadow only, auto-approve OFF, reviewer still required
   yellow: medium one adversarial reviewer from pool
   red: high security reviewer plus Sohail policy approval
 unknown_signal: blocks auto-approve

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""STRIDE validator: high/medium specs need full STRIDE-per-element
+"""STRIDE validator: high/new-boundary specs need full STRIDE-per-element
 rows (S/T/R/I/D/E threat, OWASP/ASVS, mitigation, evidence,
 residual; N/A needs reason). Low risk: short checklist line.
 Applied in CI to changed specs; existing specs grandfathered.
@@ -17,9 +17,10 @@ def check_spec(path):
     m = re.search(r"^Risk:\s*(high|medium|low)", text, re.M)
     if not m:
         return ["missing Risk tier"]
-    if m.group(1) == "low":
+    if m.group(1) in ("low", "medium") and \
+            "new trust boundary" not in text.lower():
         return [] if "STRIDE checklist" in text else \
-            ["low risk needs STRIDE checklist"]
+            [f"{m.group(1)} risk needs STRIDE checklist"]
     errors = []
     for token in ("trust boundaries", "actors", "data stores"):
         if token.lower() not in text.lower():

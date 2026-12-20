@@ -33,18 +33,37 @@ def load_policy(path):
                 weights[m.group(1)] = float(m.group(2))
             elif line and not line.startswith(" "):
                 in_weights = False
-    return {"green_below": num("green_below", 0.30),
+    return {"auto_approve_enabled": bool(re.search(
+                r"^auto_approve_enabled:\s*true", text, re.M)),
+            "mode": (re.search(r"^mode:\s*(\w+)", text, re.M) or
+                     [None, "shadow"])[1],
+            "green_below": num("green_below", 0.30),
             "red_at": num("red_at", 0.80),
             "sample_low_percent": num("sample_low_percent", 10),
             "weights": weights, "critical_paths": lst("critical_paths"),
             "sensitive_keywords": lst("sensitive_keywords")}
 
 
+DISQUALIFIERS = {
+    "hook": r"add_(action|filter)\s*\(|woocommerce_|pre_get_posts|rest_api_init",
+    "sql": r"\$wpdb|SELECT\s|INSERT\s|UPDATE\s|DELETE\s",
+    "options": r"(get|update|add|delete)_option\s*\(",
+    "meta": r"(get|update|add|delete)_(user|post|order)_meta\s*\(",
+    "capability": r"current_user_can\s*\(",
+    "nonce": r"wp_verify_nonce|check_ajax_referer|wp_create_nonce",
+    "rest": r"register_rest_route",
+    "ajax": r"wp_ajax_",
+}
+
+def _allowlisted(path):
+    return (path.startswith(("docs/", "tests/")) or
+            path.endswith((".md", ".css", ".txt")))
+
 def score_diff(policy, *, files, additions=0, deletions=0,
                history_fixes=0, history_reverts=0, tests_changed=False,
                tests_deleted=False, complexity_delta=0,
                public_api=False, owasp_tier="L1",
-               unknown_signals=None, sample_key=""):
+               unknown_signals=None, sample_key="", diff_text=""):
     w = policy["weights"]
     reasons = []
     hard = any(f.startswith(tuple(policy["critical_paths"]))
@@ -83,11 +102,22 @@ def score_diff(policy, *, files, additions=0, deletions=0,
     sample = band == "green" and bool(sample_key) and \
         int(hashlib.sha256(sample_key.encode()).hexdigest(), 16) % 100 \
         < policy["sample_low_percent"]
+    disqualifiers = [name for name, pat in DISQUALIFIERS.items()
+                     if re.search(pat, diff_text or "", re.I)]
+    if disqualifiers:
+        reasons.append("disqualifier: " + ",".join(disqualifiers))
+    allowlisted = bool(files) and all(_allowlisted(f) for f in files)
+    shadow = band == "green" and not unknown and not sample \
+        and allowlisted and not disqualifiers and not hard
     return {"score": score, "band": band, "hard_high": hard,
+            "allowlisted": allowlisted, "disqualifiers": disqualifiers,
+            "shadow_eligible": shadow,
+            "auto_approve_enabled": policy.get("auto_approve_enabled", False),
+            "mode": policy.get("mode", "shadow"),
             "reasons": reasons, "unknown_signals": unknown,
             "sample_review": sample,
-            "auto_approve_eligible": band == "green" and not unknown
-            and not sample,
+            "auto_approve_eligible": shadow and
+            policy.get("auto_approve_enabled", False),
             "route": {"green": "low", "yellow": "medium",
                       "red": "high"}[band]}
 
@@ -102,14 +132,15 @@ def main():
     p.add_argument("--owasp-tier", default="L1")
     p.add_argument("--sample-key", default="")
     p.add_argument("--unknown", default="")
+    p.add_argument("--diff-file", default="")
     a = p.parse_args()
     result = score_diff(load_policy(a.policy),
                         files=[f for f in a.files.split(",") if f],
                         additions=a.additions, deletions=a.deletions,
                         tests_changed=a.tests_changed,
                         owasp_tier=a.owasp_tier, sample_key=a.sample_key,
-                        unknown_signals=[u for u in a.unknown.split(",")
-                                         if u])
+                        unknown_signals=[u for u in a.unknown.split(",") if u],
+                        diff_text=pathlib.Path(a.diff_file).read_text(errors="ignore") if a.diff_file else "")
     print(json.dumps(result, sort_keys=True))
     return 0
 

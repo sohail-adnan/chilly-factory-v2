@@ -76,7 +76,8 @@ jobs:
           ADD=$(git diff --shortstat "$BASE_SHA" "$HEAD_SHA" | grep -oE '[0-9]+ insertion' | grep -oE '[0-9]+' || echo 0)
           DEL=$(git diff --shortstat "$BASE_SHA" "$HEAD_SHA" | grep -oE '[0-9]+ deletion' | grep -oE '[0-9]+' || echo 0)
           TESTS=""; echo "$FILES" | grep -q 'tests/' && TESTS="--tests-changed"
-          python3 scripts/factory/risk_score.py --policy /tmp/base-risk-policy.yml --files "$FILES" --additions "${ADD:-0}" --deletions "${DEL:-0}" $TESTS --sample-key "$PR_NUMBER"
+          git diff "$BASE_SHA" "$HEAD_SHA" > /tmp/pr.diff
+          python3 scripts/factory/risk_score.py --policy /tmp/base-risk-policy.yml --files "$FILES" --additions "${ADD:-0}" --deletions "${DEL:-0}" $TESTS --sample-key "$PR_NUMBER" --diff-file /tmp/pr.diff
       - name: PHP lint, WPCS, unit tests
         run: |
           if [ -d wp-content ]; then
@@ -127,7 +128,7 @@ jobs:
           STAGING_URL: ${{ secrets.STAGING_URL }}
         run: |
           npm install --no-save playwright@1.49.0
-          node scripts/qa_gate.mjs
+          UI_CHANGED=1 node scripts/qa_gate.mjs
   publish-dashboard:
     needs: [php-wpcs-and-unit, fast-security, playwright-e2e]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

@@ -13,7 +13,8 @@ class TestRiskScore(unittest.TestCase):
         low = score_diff(POLICY, files=["docs/a.md", "tests/test_a.py"],
                          additions=20, deletions=2, tests_changed=True)
         self.assertEqual(low["band"], "green")
-        self.assertTrue(low["auto_approve_eligible"])
+        self.assertFalse(low["auto_approve_eligible"])  # OFF shadow mode
+        self.assertTrue(low["shadow_eligible"])
         crit = score_diff(POLICY, files=[".github/workflows/dev-ci.yml"],
                           additions=5, deletions=0, tests_changed=True)
         self.assertEqual(crit["band"], "red")

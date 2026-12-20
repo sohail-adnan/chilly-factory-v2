@@ -20,6 +20,8 @@ HARD_FINISH_SEC = 120
 HEARTBEAT_TTL_SEC = 180
 ACK_TTL_SEC = 60
 QUOTA_HALT_BELOW = 500
+COORDINATOR_FROZEN = True  # expansion frozen 2026-12-20 (#49):
+# low-concurrency FIFO only until measured contention on real backlog.
 CAPS = {
     "active": 9,
     "build": 3,
