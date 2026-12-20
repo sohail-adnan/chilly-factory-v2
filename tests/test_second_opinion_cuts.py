@@ -47,3 +47,15 @@ class Cuts(unittest.TestCase):
                       "first_pass","rework_rounds","escaped_defects","gate_roi"]:
             self.assertIn(token, schema)
 if __name__ == "__main__": unittest.main()
+
+class Equilibrium(unittest.TestCase):
+    def test_equilibrium_rules(self):
+        doc = (ROOT/"docs/second-opinion-cuts.md").read_text()
+        for token in ["catastrophic guards unconditional",
+                      "ROI review applies only", "Freeze primitives, do not rip out",
+                      "15-25 red-team trap", "Any trap scoring <0.30",
+                      "Stateful rollback proof", "schema change",
+                      "wp_options", "atomic conditional debit",
+                      "unique idempotency", "minimal append-only ledger",
+                      "Full outbox"]:
+            self.assertIn(token, doc)
