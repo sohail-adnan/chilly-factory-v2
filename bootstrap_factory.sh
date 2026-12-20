@@ -168,7 +168,13 @@ untrusted, or issue (non-PR) verdict never counts.
   owner's GitHub notification mailbox as a wake-up hint only, always
   verified against the GitHub API, which remains the source of truth.
 - Watchdog cadence: every 60 seconds; it reclaims expired agent leases
-  and stale heartbeats.
+  and stale heartbeats. Every spawn requires ack within 60 seconds and
+  heartbeat within 180 seconds; missing ack or stale heartbeat is
+  reclaimed and respawned. Caps include design and staging; the
+  dispatcher lists ready refill beyond spawned builders. Latest
+  exact-head verdict drives action (PASS none, FAIL builder fix).
+  Dispatcher and watchdog reporting is exception-only: silent when
+  unchanged, halts and reclaims always report.
 EOF_AGENTS
 
 cat <<'EOF_PHPUNIT' > phpunit.xml.dist
@@ -646,9 +652,12 @@ import os
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 HARD_FINISH_SEC = 120
+HEARTBEAT_TTL_SEC = 180
+ACK_TTL_SEC = 60
 QUOTA_HALT_BELOW = 500
 CAPS = {
     "active": 9,
@@ -709,7 +718,45 @@ def _labels(node):
     return {item["name"] for item in node.get("labels", {}).get("nodes", [])}
 
 
-def build_plan(data):
+def _latest_verdict(pr_node):
+    head = pr_node["headRefOid"]
+    verdict = None
+    for c in pr_node.get("comments", {}).get("nodes", []):
+        lines = (c.get("body") or "").splitlines()
+        if lines and lines[0].strip() in (
+                f"VERDICT PASS reviewer head={head}",
+                f"VERDICT FAIL reviewer head={head}"):
+            verdict = lines[0].strip().split()[1]
+    return verdict
+
+
+def _spawn(**kw):
+    return {**kw, "ack_required": True,
+            "heartbeat_ttl_sec": HEARTBEAT_TTL_SEC}
+
+
+def _lease_stale(lease, now):
+    if lease is None:
+        return True
+    try:
+        hb = datetime.fromisoformat(
+            str(lease["heartbeat_at"]).replace("Z", "+00:00"))
+        if hb.tzinfo is None:
+            hb = hb.replace(tzinfo=timezone.utc)
+        if (now - hb).total_seconds() > HEARTBEAT_TTL_SEC:
+            return True
+        if not lease.get("ack_at"):
+            claimed = lease.get("claimed_at") or lease["heartbeat_at"]
+            ct = datetime.fromisoformat(str(claimed).replace("Z", "+00:00"))
+            if ct.tzinfo is None:
+                ct = ct.replace(tzinfo=timezone.utc)
+            return (now - ct).total_seconds() > ACK_TTL_SEC
+    except (KeyError, ValueError):
+        return True
+    return False
+
+
+def build_plan(data, leases=None, now=None):
     """Pure planning logic, unit-tested without any network access."""
     remaining = data["rateLimit"]["remaining"]
     if remaining < QUOTA_HALT_BELOW:
@@ -717,58 +764,84 @@ def build_plan(data):
                 "caps": CAPS, "spawns": []}
     repo = data["repository"]
     open_prs = repo["openPRs"]["nodes"]
-    ready = repo["readyIssues"]["nodes"][:CAPS["ready_queue"]]
+    ready = repo["readyIssues"]["nodes"]
     in_progress = repo["inProgressIssues"]["nodes"]
-    spawns = []
+    spawns, reviewers = [], 0
+    builders = len(in_progress)
+    counts = {"design": 0, "staging": 0}
+    for issue in in_progress:
+        for lane in counts:
+            if lane in _labels(issue):
+                counts[lane] += 1
 
-    reviewers = 0
-    for pr in open_prs:
-        if reviewers >= CAPS["validation"]:
-            break
-        if "needs-human" in _labels(pr):
+    for pr_node in open_prs:
+        if "needs-human" in _labels(pr_node):
             continue
-        commits = pr.get("commits", {}).get("nodes", [])
+        verdict = _latest_verdict(pr_node)
+        if verdict == "PASS":
+            continue
+        if verdict == "FAIL":
+            if builders < CAPS["build"]:
+                spawns.append(_spawn(lane="builder", mode="fix_review",
+                                     pr=pr_node["number"],
+                                     head=pr_node["headRefOid"]))
+                builders += 1
+            continue
+        commits = pr_node.get("commits", {}).get("nodes", [])
         rollup = None
         if commits:
             rollup = (commits[0]["commit"].get("statusCheckRollup")
                       or {}).get("state")
-        head = pr["headRefOid"]
-        has_pass = any(
-            (c.get("body") or "").splitlines()
-            and c["body"].splitlines()[0].strip()
-            == f"VERDICT PASS reviewer head={head}"
-            for c in pr.get("comments", {}).get("nodes", [])
-        )
-        if rollup == "SUCCESS" and not has_pass:
-            spawns.append({"lane": "reviewer", "pr": pr["number"],
-                           "head": head})
+        if rollup == "SUCCESS" and reviewers < CAPS["validation"]:
+            spawns.append(_spawn(lane="reviewer", pr=pr_node["number"],
+                                 head=pr_node["headRefOid"]))
             reviewers += 1
 
     claimed = []
     for issue in in_progress:
         claimed.extend(declared_paths(issue.get("body")))
-    builders = len(in_progress)
+    if leases is not None and now is not None:
+        by_issue = {lease.get("issue"): lease for lease in leases}
+        for issue in in_progress:
+            if _lease_stale(by_issue.get(issue["number"]), now):
+                spawns.append(_spawn(lane="builder", mode="reclaim",
+                                     issue=issue["number"],
+                                     title=issue["title"],
+                                     paths=declared_paths(
+                                         issue.get("body"))))
+
     active = len(in_progress) + len(open_prs)
+    refill = []
     for issue in ready:
-        if builders >= CAPS["build"] or active >= CAPS["active"]:
-            break
         if "needs-human" in _labels(issue):
             continue
         paths = declared_paths(issue.get("body"))
         if paths and paths_overlap(paths, claimed):
             continue
-        spawns.append({"lane": "builder", "mode": "new_issue",
-                       "issue": issue["number"], "title": issue["title"],
-                       "paths": paths})
+        lanes = [lane for lane in counts if lane in _labels(issue)]
+        if any(counts[lane] >= CAPS[lane] for lane in lanes):
+            continue
+        if builders >= CAPS["build"] or active >= CAPS["active"]:
+            if len(refill) < CAPS["ready_queue"]:
+                refill.append(issue["number"])
+            continue
+        spawns.append(_spawn(lane="builder", mode="new_issue",
+                             issue=issue["number"], title=issue["title"],
+                             paths=paths))
         claimed.extend(paths)
         builders += 1
         active += 1
+        for lane in lanes:
+            counts[lane] += 1
 
     if not spawns and not open_prs and not ready and not in_progress:
-        spawns.append({"lane": "proactive-hunter",
-                       "mode": "audit_or_promote_backlog"})
+        spawns.append(_spawn(lane="proactive-hunter",
+                             mode="audit_or_promote_backlog"))
+    counts.update({"build": builders, "validation": reviewers,
+                   "active": active})
     return {"action": "spawn", "quota_remaining": remaining,
-            "caps": CAPS, "spawns": spawns}
+            "caps": CAPS, "counts": counts, "ready_refill": refill,
+            "spawns": spawns}
 
 
 def write_plan_atomically(plan, path=Path("runtime/next_spawn.json")):
@@ -777,6 +850,21 @@ def write_plan_atomically(plan, path=Path("runtime/next_spawn.json")):
     tmp.write_text(json.dumps(plan, indent=2), encoding="utf-8")
     tmp.replace(path)
     return path
+
+
+def report_plan(plan, path=Path("runtime/next_spawn.json")):
+    """Exception-only: True (report) on change or halt, else silent."""
+    old = None
+    if Path(path).exists():
+        try:
+            old = json.loads(Path(path).read_text(encoding="utf-8"))
+        except ValueError:
+            old = None
+    write_plan_atomically(plan, Path(path))
+    strip = lambda d: {k: v for k, v in (d or {}).items()  # noqa: E731
+                       if k != "elapsed_sec"}
+    return str(plan.get("action", "")).startswith("halt") or \
+        strip(old) != strip(plan)
 
 
 def detect_repo():
@@ -802,8 +890,8 @@ def main():
     if plan["elapsed_sec"] > HARD_FINISH_SEC:
         plan = {"action": "halt_finish_box_exceeded",
                 "elapsed_sec": plan["elapsed_sec"], "spawns": []}
-    write_plan_atomically(plan)
-    print(json.dumps(plan))
+    if report_plan(plan):
+        print(json.dumps(plan))
     return 0
 
 
@@ -828,6 +916,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 LEASE_TTL_SEC = 180
+ACK_TTL_SEC = 60
+STATE_PATH = Path("runtime/watchdog_state.json")
 LEASES_PATH = Path("runtime/leases.json")
 
 
@@ -852,9 +942,46 @@ def reclaim_expired(leases, now, ttl_sec=LEASE_TTL_SEC):
         if age > ttl_sec:
             reclaimed.append({**lease, "reason": "heartbeat_expired",
                               "age_sec": round(age)})
-        else:
-            kept.append(lease)
+            continue
+        if not lease.get("ack_at"):
+            try:
+                claimed_age = (now - _parse(
+                    lease.get("claimed_at")
+                    or lease["heartbeat_at"])).total_seconds()
+            except (KeyError, ValueError):
+                claimed_age = ACK_TTL_SEC + 1
+            if claimed_age > ACK_TTL_SEC:
+                reclaimed.append({**lease, "reason": "ack_timeout",
+                                  "age_sec": round(claimed_age)})
+                continue
+        kept.append(lease)
     return kept, reclaimed
+
+
+def watchdog_report(kept, reclaimed, state_path=STATE_PATH):
+    """Exception-only: report on change/reclaim, None when unchanged."""
+    signature = json.dumps(
+        {"kept": sorted(str(k.get("agent")) for k in kept),
+         "reclaimed": sorted(
+             f"{r.get('agent')}:{r.get('reason')}" for r in reclaimed)},
+        sort_keys=True)
+    state_path = Path(state_path)
+    previous = None
+    if state_path.exists():
+        try:
+            previous = json.loads(
+                state_path.read_text(encoding="utf-8")).get("signature")
+        except ValueError:
+            previous = None
+    if previous == signature:
+        return None
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = state_path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps({"signature": signature}), encoding="utf-8")
+    tmp.replace(state_path)
+    if not reclaimed and previous is None:
+        return None  # first sight, nothing wrong: stay silent
+    return {"kept": len(kept), "reclaimed": reclaimed, "changed": True}
 
 
 def main():
@@ -866,7 +993,9 @@ def main():
     tmp = LEASES_PATH.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(kept, indent=2), encoding="utf-8")
     tmp.replace(LEASES_PATH)
-    print(json.dumps({"kept": len(kept), "reclaimed": reclaimed}))
+    report = watchdog_report(kept, reclaimed)
+    if report is not None:
+        print(json.dumps(report))
     return 0
 
 
