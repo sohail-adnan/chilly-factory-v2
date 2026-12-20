@@ -18,6 +18,10 @@ class Blueprint(unittest.TestCase):
         self.assertEqual(patch_hash(a), patch_hash(b))
         self.assertTrue(approval_valid(patch_hash(a), b))
         self.assertFalse(approval_valid(patch_hash(a), b.replace("new", "evil")))
+        mode = b + "old mode 100644\nnew mode 100755\n"
+        self.assertFalse(approval_valid(patch_hash(a), mode))
+        ren = b.replace("diff --git a/x b/x", "diff --git a/x b/y\nrename from x\nrename to y")
+        self.assertFalse(approval_valid(patch_hash(a), ren))
     def test_sabotage_all_classes(self):
         cases = {
           "assertion-deleted-or-skipped": ("-self.assertEqual(1,1)\n", []),
@@ -41,6 +45,8 @@ class Blueprint(unittest.TestCase):
             t = (ROOT/f).read_text()
             self.assertNotIn("green low auto-approve by rule", t, f)
             self.assertNotIn("low auto-approve eligible", t, f)
+        boot = (ROOT/"bootstrap_factory.sh").read_text()
+        self.assertIn('policy.get("auto_approve_enabled", False)', boot)
     def test_blueprint_doc_and_metrics(self):
         d = (ROOT/"docs/blueprint-operating-rules.md").read_text()
         for s in ("Synchronous core", "Asynchronous background", "revision maximum",

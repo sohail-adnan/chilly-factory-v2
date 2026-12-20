@@ -16,7 +16,10 @@ def patch_hash(diff: str) -> str:
             continue
         if ln.startswith("@@"):
             ln = "@@"
-        if ln.startswith(("diff --git", "+", "-", " ")):
+        if ln.startswith(("diff --git", "+", "-", " ", "old mode",
+                              "new mode", "rename from", "rename to",
+                              "similarity index", "new file mode",
+                              "deleted file mode")):
             lines.append(ln.rstrip())
     return hashlib.sha256("\n".join(lines).encode()).hexdigest()
 

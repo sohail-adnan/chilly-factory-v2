@@ -2992,7 +2992,7 @@ def score_diff(policy, *, files, additions=0, deletions=0,
             "reasons": reasons, "unknown_signals": unknown,
             "sample_review": sample,
             "auto_approve_eligible": band == "green" and not unknown
-            and not sample,
+            and not sample and policy.get("auto_approve_enabled", False),
             "route": {"green": "low", "yellow": "medium",
                       "red": "high"}[band]}
 
