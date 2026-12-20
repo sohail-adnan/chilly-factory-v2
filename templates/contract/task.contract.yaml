@@ -5,7 +5,7 @@ status: DRAFT
 owner: builder
 inputs: []
 outputs: []
-acceptance_criteria: []  # EARS, each maps to verification test id
+acceptance_criteria: ["WHEN trigger, system SHALL behaviour"]
 constraints: {max_retries: 2, max_diff_lines: 300, timeout_seconds: 900, allowed_paths: [], forbidden_actions: [weaken-tests, weaken-linters, commit-secrets, live-deploy]}
-verification: []
+verification: ["test:tests/test_example.py"]
 plan_draft_validate_revise: {plan: [], draft: "", validate: [], revise_max: 1}

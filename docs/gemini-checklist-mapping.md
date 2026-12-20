@@ -7,7 +7,7 @@ No additions. Auto-approve OFF: Gemini conditions not proven.
 |---|---|---|
 |1 day-one critique|partial+conflict|5 stages,binary,bounded review,metrics,sabotage in blueprint doc; coordinator/scaffold/scorer pre-exist frozen not removed; vertical slice/sabotage-live/3-PR/metered runs missing, secrets blocker|
 |2 Rattle/Rust|partial|contract requires/ensures/invariants/forbidden, typed domain templates; no Rust/Kani/Verus/hermetic signed artifact, stack is PHP/WP|
-|3 waterfall correction|implemented|micro-slices, red test+local loop, formal proof high-risk only|
+|3 waterfall correction|partial|micro-slices, red test+local loop, formal proof high-risk only|
 |4 DevOps bootstrap|partial|issue->PR->CI->staging workflow exists; Cargo workspace n-a PHP|
 |5 rework semantic gap|documented|contract feedback loop in blueprint; convergence unmeasured|
 |6 contract template|partial|check_contract.py + templates/contract/task.contract.yaml state/bounds; state machine not runtime-enforced|
@@ -19,7 +19,7 @@ No additions. Auto-approve OFF: Gemini conditions not proven.
 |12 STRIDE/OWASP in contract|conflict|STRIDE high/new-boundary, ASVS scaffold baseline per earlier cut vs embed-every-story here|
 |13 sync/async loops|partial|dev-ci sync cancel-in-progress, staging async serialized; PHPStan/Psalm missing, digest deploy missing FTPS|
 |14 24/7 queues DLQ no human|partial+conflict|dispatcher DLQ/circuit frozen; human policy retained owner guardrail|
-|15 webhook then polling|implemented polling|5-min dispatcher; webhook receiver missing, superseded by 24 in Gemini|
+|15 webhook then polling|partial|5-min dispatcher; webhook receiver missing, superseded by 24 in Gemini|
 |16 Woo/Postgres example|n-a+partial|Postgres example; WP CRUD/HPOS documented, not implemented slice|
 |17 storefront UI example|n-a|example only|
 |18 OpenAPI/token|missing|OpenAPI attributes not implemented; token schema section 29|
@@ -30,7 +30,7 @@ No additions. Auto-approve OFF: Gemini conditions not proven.
 |23 telemetry/rollback|partial|dashboard/metering schema; ZAP, live rollback, failure routing missing/secrets|
 |24 event broker/circuit|conflict+partial|circuit breaker in dispatcher; broker/server not built, conflicts section1 lean + no-spend|
 |25 schema ingress gate|partial|contract schema #53; webhook ingress n-a no broker|
-|26 rate limits/concurrency/cache|partial|concurrency both loops, timeouts, rate-limit warn step #53; dependency cache missing|
+|26 rate limits/concurrency/cache|partial|concurrency both loops, timeouts, rate-limit guard missing (unauthenticated limit too low, authenticated blocked by guardrail); dependency cache missing|
 |27 in-memory limiter|n-a|no broker process to limit|
 |28 limiter persistence|n-a|same|
 |29 token tracking|partial|metering schema/example; collector/metrics endpoint missing|
@@ -48,11 +48,11 @@ No additions. Auto-approve OFF: Gemini conditions not proven.
 |41 state graph|partial|dispatcher/verdict states; LangGraph missing|
 |42 simulation/OTel|missing|no simulation harness/OTel|
 |43 remediation agent|partial|DLQ + defect routing; autonomous patcher missing|
-|44 smaller model PDVR|implemented doc|blueprint checkpoint + contract template fields; critique wiring partial|
+|44 smaller model PDVR|partial|blueprint checkpoint + contract template fields; critique wiring partial|
 |45 policy as code|partial|CI validators/policy files; OPA/LangGraph missing|
 |46 stages restated|partial|gateway/risk/PDVR/parallel/join/observability mapped above|
 |47 consolidated starter kit|partial|repo equivalent pieces; FastAPI/LangGraph/OPA/OTel kit not adopted|
-|48 friction/async gate|implemented+documented|async gate split; flake/patch-limit/latency/prompt-drift risks recorded, pass rate unmeasured|
+|48 friction/async gate|partial|async gate split; flake/patch-limit/latency/prompt-drift risks recorded, pass rate unmeasured|
 Blockers: five test2 secrets (CI deploy/stateful rollback/smoke),
 live sabotage/3-PR/metered proof, PHPStan, OpenAPI, telemetry
 collector. V1 paused untouched, live parked, dry-run.
