@@ -59,6 +59,12 @@ acceptance, Paths, and risk tier; builder executes, cannot reinterpret.
   cost it prevents, cut it or automate it. Governance must never slow
   fast agents more than the defects it stops.
 
+## OWASP baseline
+ASVS L1 all stories, L2 auth/payment/wallet/supplier/reseller,
+selected L3 payment/provisioning only. Policy as code:
+policy/owasp.json, validator in CI/local CI, UNKNOWN blocks,
+exceptions need policy-approved label + expiry. Lean tiers above.
+
 ## Capacity caps
 Active 9, build 3, validation 3, ready queue 6, design 2, staging 2.
 Builders never claim overlapping paths (dispatcher `Paths:` guard).
