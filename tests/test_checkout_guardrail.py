@@ -68,15 +68,20 @@ FORBIDDEN = [
      "hard-coded credential"),
     (r"authorization[\"']?\s*[:=]\s*[\"']?(bearer|basic)\s+[A-Za-z0-9._\-]{8,}",
      "hard-coded Authorization header"),
+    # Exact TEST2_* staging names (SPEC-21) are the only credential
+    # env reads allowed; TEST2_EVIL_PASSWORD etc. still flag.
     (r"(os\.environ(?:\.get)?\s*[\[(]|getenv\s*\(|process\.env\.|"
-     r"\$_(?:ENV|SERVER)\s*\[)\s*[\"']?[A-Za-z0-9_]*"
-     r"(key|secret|token|password|credential)",
+     r"\$_(?:ENV|SERVER)\s*\[)\s*[\"']?"
+     r"(?!(?:TEST2_FTP_(?:HOST|USERNAME|PASSWORD|SERVER_DIR)|TEST2_URL)"
+     r"[\"']?\s*[\])])"
+     r"[A-Za-z0-9_]*(key|secret|token|password|credential)",
      "credential read from environment"),
-    # Only the default token and the (unset, secret-held) staging URL are
-    # allowed; any other workflow secret, in dot or bracket form and in
-    # any letter case, is a violation.
+    # Only the default token, staging URL, and exact TEST2_* names
+    # (SPEC-21) are allowed; any other workflow secret, in dot or
+    # bracket form and in any letter case, is a violation.
     (r"secrets\s*(?:\.\s*|\[\s*[\"'])"
-     r"(?!(?:GITHUB_TOKEN|STAGING_URL)\b[\"']?\s*\]?)"
+     r"(?!(?:GITHUB_TOKEN|STAGING_URL|TEST2_FTP_HOST|TEST2_FTP_USERNAME|"
+     r"TEST2_FTP_PASSWORD|TEST2_FTP_SERVER_DIR|TEST2_URL)\b[\"']?\s*\]?)"
      r"[A-Za-z_][A-Za-z0-9_]*",
      "non-allowlisted workflow secret"),
 ]
@@ -270,10 +275,20 @@ class CheckoutGuardrailTest(unittest.TestCase):
 
     def test_allowlisted_secrets_not_flagged(self):
         for snippet in ("secrets.GITHUB_TOKEN", "secrets.STAGING_URL",
-                        "secrets['GITHUB_TOKEN']", 'secrets["staging_url"]'):
+                        "secrets['GITHUB_TOKEN']", 'secrets["staging_url"]',
+                        "secrets.TEST2_FTP_HOST", "secrets.TEST2_FTP_USERNAME",
+                        "secrets.TEST2_FTP_PASSWORD",
+                        "secrets.TEST2_FTP_SERVER_DIR", "secrets.TEST2_URL",
+                        'os.environ["TEST2_FTP_PASSWORD"]'):
             with self.subTest(snippet=snippet):
-                self.assertNotIn("non-allowlisted workflow secret",
-                                 find_violations(snippet))
+                self.assertEqual(find_violations(snippet), [])
+
+    def test_test2_lookalike_secrets_still_flagged(self):
+        for snippet in ("secrets.TEST2_EVIL", "secrets.TEST2_FTP_PASSWORD_X",
+                        'os.environ["TEST2_FTP_PASSWORD_EVIL"]',
+                        'os.environ["TEST2_EVIL_PASSWORD"]'):
+            with self.subTest(snippet=snippet):
+                self.assertTrue(find_violations(snippet), snippet)
 
     def test_scanner_flags_unsafe_file_anywhere_in_tree(self):
         with tempfile.TemporaryDirectory() as tmp:
